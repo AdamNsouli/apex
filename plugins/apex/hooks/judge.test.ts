@@ -110,10 +110,11 @@ function harness(
       },
     };
   });
+  let index = 0;
   const step = async (agentId = null, model = "fixture-strong") => {
     const s = $.turn.step({
       turnId: "t",
-      index: 0,
+      index: index++,
       model,
       effort: "high",
       messageCount: 2,
