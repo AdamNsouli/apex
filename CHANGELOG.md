@@ -12,8 +12,10 @@ New: the strip and the panel, designed again from nothing.
 - **What it saves:** each chat shows how its picks compare with your own setting on every step. It is an estimate from public benchmark costs, not a bill.
 - **Setup in one press** on a new install. The technical settings moved under Advanced.
 - Plain words throughout; internal terms are gone.
+- **Fixed:** when Claude reported no usage, APEX's step was skipped without a word. It now leaves the request alone and saves the reason.
+- **Fixed:** benchmarks saved before a new model came out are filled in from the copy shipped with APEX, so an update works at once instead of after the next daily read.
 
-Routing is unchanged. Commands, shortcuts and saved settings work as before. The desktop look was checked in an emulation and the test harness, not in the app itself.
+The routing rules are unchanged. Commands, shortcuts and saved settings work as before. The desktop look was checked in an emulation and the test harness, not in the app itself.
 
 ## 0.26.0-beta.1
 
