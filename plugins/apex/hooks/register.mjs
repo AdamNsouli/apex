@@ -100,6 +100,8 @@ let stepTools = emptyStep(),
 let pages = null,
   lastPages = 0,
   pagesRetryAt = 0,
+  pagesAbsent = new Set(),
+  gatewayUrl = false,
   pagesBusy = false;
 const PUBLIC_PAGES = "public pages";
 async function loadLearning($) {
@@ -244,7 +246,8 @@ async function refreshPages($) {
     .filter((id) => /^claude-[a-z0-9-]+$/.test(id))
     .slice(0, 8);
   const held = pages ?? TASK_SCORES;
-  const missing = ids.some((id) => !held.models[id]);
+  // A model without a page is asked for again with the next daily read, not hourly.
+  const missing = ids.some((id) => !held.models[id] && !pagesAbsent.has(id));
   if (
     pagesBusy ||
     !ids.length ||
@@ -259,14 +262,25 @@ async function refreshPages($) {
     for (const id of ids)
       try {
         const r = await $.http.fetch(pageUrl(id));
-        read.push(r.ok ? parseReleasePage(r.text, id) : null);
+        const page = r.ok ? parseReleasePage(r.text, id) : null;
+        read.push(page);
+        if (page?.models[id]) pagesAbsent.delete(id);
+        else pagesAbsent.add(id);
       } catch {}
     const next = joinPages(read, now);
     if (!next) return false;
-    pages =
+    for (const row of Object.values(next.models)) row.at = now;
+    // A row whose page keeps failing is held for a week, then dropped: old figures
+    // must not pass for today's.
+    const kept =
       pages && String(pages.version) === next.version
-        ? { ...next, models: { ...pages.models, ...next.models } }
-        : next;
+        ? Object.fromEntries(
+            Object.entries(pages.models).filter(
+              ([, row]) => now - (row.at ?? pages.at ?? 0) < 7 * 86400000,
+            ),
+          )
+        : {};
+    pages = { ...next, models: { ...kept, ...next.models } };
     lastPages = now;
     // Without an API key, or once its copy is a day behind, the pages are the
     // benchmark data.
@@ -724,11 +738,22 @@ function contextActions($) {
     },
   };
 }
-const saveDisplay = ($) =>
-  $.store.set("display", {
-    dock: nativeUi.dock,
-    ...(nativeUi.skipModels.length ? { skipModels: nativeUi.skipModels } : {}),
+// Every chat shares these, so a chat writes only what it changed over what is saved.
+async function saveDisplay($, changed) {
+  const saved = await $.store.get("display");
+  const held = isRecord(saved) ? saved : {};
+  const skip = [
+    ...new Set([
+      ...(Array.isArray(held.skipModels) ? held.skipModels : []),
+      ...(changed.skipModels ?? []),
+    ]),
+  ];
+  nativeUi.skipModels = skip;
+  await $.store.set("display", {
+    dock: changed.dock ?? held.dock ?? nativeUi.dock,
+    ...(skip.length ? { skipModels: skip } : {}),
   });
+}
 function newerActions($) {
   return {
     // The person's press is the confirmation; older versions stay allowed.
@@ -751,8 +776,7 @@ function newerActions($) {
           " from the next request.",
       ),
     skip: async (ids) => {
-      nativeUi.skipModels = [...new Set([...nativeUi.skipModels, ...ids])];
-      await saveDisplay($);
+      await saveDisplay($, { skipModels: ids });
       draw($);
     },
   };
@@ -909,7 +933,7 @@ function nativeActions($) {
         $,
         async () => {
           nativeUi.dock = value;
-          await saveDisplay($);
+          await saveDisplay($, { dock: value });
         },
         "Dock preference saved.",
       ),
@@ -1004,6 +1028,7 @@ export function register(on, config = {}) {
     });
     now = await $.clock.now();
     await loadLearning($);
+    gatewayUrl = Boolean(await $.env.get("ANTHROPIC_BASE_URL"));
     try {
       // The engine reads variable names from the source, so each is spelled out.
       const isSet = (v) => /^(1|true|yes|on)$/i.test(v ?? "");
@@ -1012,7 +1037,7 @@ export function register(on, config = {}) {
         disableBetas: isSet(
           await $.env.get("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS"),
         ),
-        gateway: Boolean(await $.env.get("ANTHROPIC_BASE_URL")),
+        gateway: gatewayUrl,
         cloud:
           isSet(await $.env.get("CLAUDE_CODE_USE_BEDROCK")) ||
           isSet(await $.env.get("CLAUDE_CODE_USE_VERTEX")) ||
@@ -1827,11 +1852,15 @@ export function register(on, config = {}) {
       // A model picked today may have no benchmark row yet: look for its page now.
       void refresh($);
     }
-    // Claude reports plan limits only for a subscription, so billing needs no setup.
+    // A five-hour or weekly window is a subscription's, so billing needs no setup. A
+    // gateway's spend limit is metered money and still needs the person's consent.
     if (
       control.backend === "unknown" &&
       !e.agentId &&
-      hostUsage?.rateLimits?.length
+      !gatewayUrl &&
+      hostUsage?.rateLimits?.some((l) =>
+        ["five_hour", "seven_day"].includes(l.kind),
+      )
     )
       try {
         await change($, {

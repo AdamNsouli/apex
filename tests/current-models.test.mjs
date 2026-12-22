@@ -194,3 +194,34 @@ test("a model with no benchmark row is named, not silently ignored", () => {
   assert.equal(d.status, "Watching only");
   assert.match(d.blocker, /Opus 7/);
 });
+
+test("impossible figures drop the row instead of reaching the router", () => {
+  for (const bad of [
+    { intelligenceIndex: 1e300 },
+    { intelligenceIndex: -4 },
+    { price1mInputTokens: -1 },
+    { intelligenceIndexTimePerTask: -9 },
+    { intelligenceIndexCostPerTask: { cost: { total: -3 } } },
+  ]) {
+    const read = parseReleasePage(
+      page([
+        model("claude-opus-5-6", "Opus 5.6", 64),
+        model("claude-opus-5-6-high", "Opus 5.6 (high)", 61, bad),
+      ]),
+      "claude-opus-5-6",
+    );
+    assert.deepEqual(Object.keys(read.models), ["claude-opus-5-6"]);
+  }
+});
+
+test("a page that never closes its objects is given up on quickly", () => {
+  const junk = `{"id":"${id}","slug":"claude-opus-5-6","name":"x",`.repeat(
+    20000,
+  );
+  const started = Date.now();
+  assert.equal(
+    parseReleasePage("Intelligence Index v5.1" + junk, "claude-opus-5-6"),
+    null,
+  );
+  assert.ok(Date.now() - started < 1500);
+});

@@ -7,7 +7,13 @@ const NOW = 1797918000000;
 function harness(
   $,
   on,
-  { verified = ["claude-opus-5-5"], backend = "subscription" } = {},
+  {
+    verified = ["claude-opus-5-5"],
+    backend = "subscription",
+    limit = "five_hour",
+    env = {},
+    display = undefined,
+  }: Record<string, any> = {},
 ) {
   const writes: Record<string, any> = {
     control: {
@@ -37,6 +43,7 @@ function harness(
       lastRefresh: NOW,
       lastAARefresh: 0,
     },
+    ...(display ? { display } : {}),
   };
   const sent: any[] = [],
     fetched: string[] = [];
@@ -46,7 +53,7 @@ function harness(
     return { value: undefined };
   });
   const clock = mock.clock(on, { now: NOW });
-  mock.env(on, {});
+  mock.env(on, env);
   on("session.version", () => ({ value: { version: "2.1.354" } }));
   on("settings.read", () => ({ value: {} }));
   on("command.register", () => ({ value: {} }));
@@ -56,7 +63,7 @@ function harness(
   on("session.usage", () => ({
     value: {
       context: { tokens: 50000, window: 1000000 },
-      rateLimits: [{ kind: "five_hour", percentUsed: 10 }],
+      rateLimits: [{ kind: limit, percentUsed: 10 }],
     },
   }));
   on("http.fetch", (_$, e) => {
@@ -84,6 +91,7 @@ function harness(
     writes,
     sent,
     fetched,
+    settle: () => clock.settle(),
     start: async () => {
       await $.session.start({
         cwd: "/tmp/apex-current-models",
@@ -139,4 +147,44 @@ test("only the public pages of usable or proposed models are read, and a failure
   await h.step();
   expect(h.fetched.length).toBe(2);
   expect(h.sent[0].effort).not.toBe("max");
+});
+for (const [name, extra] of [
+  ["spend limit", { limit: "spend_limit" }],
+  ["base URL", { env: { ANTHROPIC_BASE_URL: "https://gateway.example" } }],
+] as any)
+  test(`a gateway's metered spend is never taken for a subscription (${name})`, async ($, on) => {
+    const h = harness($, on, { backend: "unknown", verified: [], ...extra });
+    await h.start();
+    await h.step();
+    expect(h.writes.control.backend).toBe("unknown");
+    expect(h.sent[0].effort).toBe("max");
+  });
+test("Not now in one chat keeps what another chat saved", async ($, on) => {
+  on("ui.render", { component: "AbovePrompt" }, async ($, e) =>
+    $.ui.resolve(e).Text({ children: "" }),
+  );
+  const h = harness($, on);
+  await h.start();
+  await h.step();
+  h.writes.display = { dock: "compact", skipModels: ["claude-sonnet-5-6"] };
+  const ui = await $.ui.mount({
+    plugin: "apex",
+    surface: "terminal",
+    component: "AbovePrompt",
+    props: {
+      hasSurvey: false,
+      isWorking: false,
+      maxRows: 4,
+      bodyColumns: 120,
+      scroll: { offset: 0, bodyRows: 4 },
+      view: {},
+    },
+  });
+  await ui.press({ key: "newer-skip" });
+  await h.settle();
+  expect(h.writes.display.dock).toBe("compact");
+  expect(h.writes.display.skipModels).toEqual([
+    "claude-sonnet-5-6",
+    "claude-opus-5-6",
+  ]);
 });
