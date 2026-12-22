@@ -1,7 +1,7 @@
 {
   "name": "apex",
-  "version": "0.27.0-beta.1",
-  "description": "Native main-request model and effort routing with live modes, evidence and receipts. Uses only models you have confirmed. An Artificial Analysis key is optional.",
+  "version": "1.0.0",
+  "description": "Picks the right Claude model and effort for every request and every subagent, and shows you why. Uses only models you allow.",
   "author": {
     "name": "Zoran"
   },

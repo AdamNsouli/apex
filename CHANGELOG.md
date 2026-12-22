@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.0
+
+APEX is out of beta. The routing, the subagent judge and the interface are those of 0.25, 0.26 and 0.27; nothing about how it decides changed in this step.
+
+- **Every warning has a button that fixes it:** resume, refresh, set up, match models or set a limit. Some used to open a page with nothing to press.
+- **Honest words:** a savings figure says it is an estimate and how many requests it covers, a refresh that read nothing says so, and the week page says it counts changes of model, not of effort.
+- **Shorter Why? page:** one comparison, your own setting marked in it, and the technical details under More.
+- **Next refresh time is right without an API key:** the daily read of the public pages now counts.
+- **Browser console:** its link is shown in the panel instead of only in the log.
+- **README and install guide** written again: what it does, how to start, every command, what was measured and what was not. The details moved to `docs/Modes_And_Agents.md`.
+- **Upgrade and first run are tested:** from a store saved by 0.24, and from an empty one.
+- **What stable means here:** saved settings and commands keep working in every 1.x version, and a change to how APEX picks is always listed here.
+
+Still not verified live: savings on a real plan or bill, the desktop app's own painting, the starting size of the light agent types, and how often the main chat follows the guide. See `docs/Verification_And_Limits.md`.
+
 ## 0.27.0-beta.1
 
 New: the strip and the panel, designed again from nothing.

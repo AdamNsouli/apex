@@ -59,18 +59,23 @@ const leanNote = (state) => {
 };
 // What a status that needs you can be answered with, in one press.
 function remedy(k, state, d, actions) {
-  if (d.status === "Paused")
+  if (d.fix === "resume")
     return k.button("auto", "Resume", actions.toggle, { variant: "primary" });
-  if (d.status === "Old benchmarks")
-    return k.button("refresh", "Refresh", actions.refresh, {
-      disabled: !d.refreshEligible,
-    });
-  if (d.status === "Watching only")
-    return k.button("fix", "Set up", () => actions.setup(), {
-      variant: "primary",
-    });
+  if (d.fix === "refresh")
+    return d.refreshEligible
+      ? k.button("refresh", "Refresh", actions.refresh, { variant: "primary" })
+      : null;
+  if (d.fix)
+    return k.button(
+      "fix",
+      { budget: "Set a limit", match: "Match them" }[d.fix] ?? "Set up",
+      () => actions.setup(d.fix),
+      { variant: "primary" },
+    );
   return null;
 }
+// An agent's own view is not a warning, and made-up data never needs fixing.
+const needsYou = (state, d) => Boolean(d.blocker) && !state.demo;
 function modeRow(k, state, actions) {
   const mode = state.control.mode;
   return k.stack(
@@ -166,8 +171,7 @@ export function dock(elements, props, state, actions, surface = "terminal") {
     d = present(state, { scope }),
     now = d.active ?? d.latest,
     pair = now?.apexRequested,
-    routing = d.status === "Routing",
-    trouble = !routing && !state.demo;
+    trouble = needsYou(state, d);
   const gauges =
     width < 56
       ? []
@@ -184,7 +188,9 @@ export function dock(elements, props, state, actions, surface = "terminal") {
         k.row([
           k.signal(pair),
           k.line(pair ? shortName(state, pair.model) : "APEX", { bold: true }),
-          pair?.effort ? k.text(effortLabel(pair.effort)) : null,
+          pair?.effort
+            ? k.text(effortLabel(pair.effort) + (width < 60 ? "" : " effort"))
+            : null,
         ]),
       ),
       k.fill(
@@ -265,7 +271,11 @@ function secondRow(k, state, d, scope, trouble, actions, width) {
           ),
       k.fill(
         k.note(
-          say(state.demo ? "Demo data" : "", agents, done.text) ||
+          say(
+            state.demo ? "Demo data" : "",
+            agents,
+            done.text ? done.text + " (estimate)" : "",
+          ) ||
             say(picks.length + (picks.length === 1 ? " request" : " requests")),
           cut,
         ),
@@ -393,13 +403,19 @@ function learningRows(k, state) {
     ),
   ];
 }
+// "Opus 5.6, low effort"
+const pairTitle = (state, p) =>
+  shortName(state, p.model) +
+  (p.effort ? ", " + effortLabel(p.effort).toLowerCase() + " effort" : "");
+const forThis = (text) =>
+  text ? "This message: " + text[0].toLowerCase() + text.slice(1) : "";
 function nowView(k, state, d, actions) {
   const now = d.active ?? d.latest,
     pair = now?.apexRequested,
     picks = requestsIn(d),
     agents = agentRows(state),
     saving = chatSaving(state, d.scoped),
-    trouble = d.status !== "Routing" && !state.demo;
+    trouble = needsYou(state, d);
   const usage = usageRows(
       k,
       state.hostUsage?.rateLimits,
@@ -422,28 +438,33 @@ function nowView(k, state, d, actions) {
       k.row([
         k.signal(pair, { big: true }),
         k.fill(
-          k.title(pair ? pairWords(state, pair) : "Ready", {
-            wrap: "truncate",
-          }),
+          k.title(
+            pair
+              ? pairTitle(state, pair)
+              : trouble && d.fix !== "resume"
+                ? "Finish setup"
+                : "Ready",
+            { wrap: "truncate" },
+          ),
         ),
-        trouble ? k.fixed(k.text(d.status, { color: "warning" })) : null,
+        trouble && (pair || d.fix === "resume")
+          ? k.fixed(k.text(d.status, { color: "warning" }))
+          : null,
       ]),
-      k.text(
-        now
-          ? whyShort(now) || reason(now.reason)
-          : "APEX picks a model and effort when you send a message.",
-      ),
-      now ? k.note(comparison(state, now)) : null,
-    ]),
-    trouble && d.blocker
-      ? k.stack(
-          [
+      ...(trouble
+        ? [
             k.text(d.blocker, { color: "warning" }),
-            k.row([remedy(k, state, d, actions)]),
-          ],
-          { marginTop: 1 },
-        )
-      : null,
+            k.row([remedy(k, state, d, actions)].filter(Boolean)),
+          ]
+        : [
+            k.text(
+              now
+                ? whyShort(now) || reason(now.reason)
+                : "APEX picks a model and effort when you send a message.",
+            ),
+            now ? k.note(forThis(comparison(state, now))) : null,
+          ]),
+    ]),
     !state.demo && (d.pendingText || d.notice)
       ? k.text(d.pendingText ?? d.notice)
       : null,
@@ -464,9 +485,10 @@ function nowView(k, state, d, actions) {
             ...timeline(k, state, picks),
             saving.text ? k.text(saving.text) : null,
             saving.text
-              ? k.note("An estimate from public benchmark costs, not a bill.")
+              ? k.note(
+                  "The whole chat, estimated from public benchmark costs. Not a bill.",
+                )
               : null,
-            activityLine(state) ? k.note(activityLine(state)) : null,
             k.stack(
               picks
                 .slice(-3)
@@ -504,7 +526,7 @@ function detail(k, state, e, actions) {
         k.signal(e.apexRequested, { big: true }),
         k.fill(
           k.title(
-            e.kind === "tool" ? e.tool : pairWords(state, e.apexRequested),
+            e.kind === "tool" ? e.tool : pairTitle(state, e.apexRequested),
             {
               wrap: "truncate",
             },
@@ -528,65 +550,45 @@ function detail(k, state, e, actions) {
       ...head,
       k.note("APEX does not record a tool's arguments, paths or output."),
     ];
-  const versus =
-    sel && base
-      ? [
-          k.section(
-            "Test score",
-            bars(k, [
-              {
-                label: "This pick",
-                value: sel.taskScore,
-                color: modelColor(e.apexRequested?.model),
-                strong: true,
-              },
-              { label: "Your setting", value: base.taskScore },
-            ]),
-          ),
-          Number.isFinite(sel.benchmarkCostPerTask) &&
-          Number.isFinite(base.benchmarkCostPerTask)
-            ? k.section(
-                "Cost per test task",
-                bars(k, [
-                  {
-                    label: "This pick",
-                    value: sel.benchmarkCostPerTask,
-                    text: "$" + sel.benchmarkCostPerTask.toFixed(2),
-                    color: modelColor(e.apexRequested?.model),
-                    strong: true,
-                  },
-                  {
-                    label: "Your setting",
-                    value: base.benchmarkCostPerTask,
-                    text: "$" + base.benchmarkCostPerTask.toFixed(2),
-                  },
-                ]),
-                "shorter is cheaper",
-              )
-            : null,
-        ]
-      : [];
-  const ranked = (e.ranked ?? []).slice(0, 5);
+  const same = (p, q) =>
+    p?.model === q?.model && (p?.effort ?? null) === (q?.effort ?? null);
+  // Everything it compared, with your own setting always among them.
+  const ranked = (e.ranked ?? []).slice(0, 5).map((p) => ({
+    pair: p,
+    value: p.rawScore,
+    cost: p.costPerTaskUsd,
+  }));
+  if (sel && !ranked.some((r) => same(r.pair, e.apexRequested)))
+    ranked.unshift({
+      pair: e.apexRequested,
+      value: sel.taskScore,
+      cost: sel.benchmarkCostPerTask,
+    });
+  if (base && !ranked.some((r) => same(r.pair, e.original)))
+    ranked.push({
+      pair: e.original,
+      value: base.taskScore,
+      cost: base.benchmarkCostPerTask,
+    });
+  const more = Boolean(state.ui.more),
+    task = e.task ? String(e.task).replaceAll("_", " ") : "not recorded";
   return [
     ...head,
-    ...versus,
     ranked.length
       ? k.section(
           "What it chose from",
           bars(
             k,
-            ranked.map((p) => ({
-              pair: p,
-              label: pairWords(state, p),
-              value: p.rawScore,
-              note:
-                p.costPerTaskUsd == null
-                  ? ""
-                  : "$" + p.costPerTaskUsd.toFixed(2),
-              color: modelColor(p.model),
-              strong:
-                p.model === e.apexRequested?.model &&
-                (p.effort ?? null) === (e.apexRequested?.effort ?? null),
+            ranked.map((r) => ({
+              pair: r.pair,
+              label: pairWords(state, r.pair),
+              value: r.value,
+              note: say(
+                Number.isFinite(r.cost) ? "$" + r.cost.toFixed(2) : "",
+                same(r.pair, e.original) ? "yours" : "",
+              ),
+              color: modelColor(r.pair.model),
+              strong: same(r.pair, e.apexRequested),
             })),
           ),
           "test score, cost per test task",
@@ -600,44 +602,70 @@ function detail(k, state, e, actions) {
         "Answered by",
         e.responseModel ? shortName(state, e.responseModel) : "not reported",
       ),
-      fact(k, "Effort used", "Claude does not report it"),
       fact(
         k,
         "Task",
-        String(e.task).replaceAll("_", " ") +
-          (e.scoreBasis && e.scoreBasis !== e.task
-            ? ", scored on " + String(e.scoreBasis).replaceAll("_", " ")
-            : "") +
-          (e.risk && e.risk !== "normal" ? ", " + e.risk + " risk" : ""),
+        task +
+          (e.risk && !["normal", "unknown"].includes(e.risk)
+            ? ", " + e.risk + " risk"
+            : ""),
       ),
-      fact(
-        k,
-        "Mode",
-        (e.mode ? modeSpec(e.mode).label : "Your settings") +
-          (e.onceRevision && e.mode !== "best_once" ? ", Max Power once" : "") +
-          (e.learnedSteps ? ", raised after bad answers" : ""),
-      ),
-      fact(
-        k,
-        "Cost",
-        Number.isFinite(e.observedUsd)
-          ? money(e.observedUsd) + " at API prices"
-          : "not reported",
-      ),
-      fact(k, "Forecast", money(e.estimateUsd)),
-      sel
+      e.mode
         ? fact(
             k,
-            "Benchmark",
-            sel.aaSlug +
-              ", version " +
-              sel.benchmarkVersion +
-              ", read " +
-              agoText((state.now ?? Date.now()) - e.decisionSnapshot.fetchedAt),
+            "Mode",
+            modeSpec(e.mode).label +
+              (e.onceRevision && e.mode !== "best_once"
+                ? ", Max Power once"
+                : "") +
+              (e.learnedSteps ? ", raised after bad answers" : ""),
           )
-        : fact(k, "Benchmark", "none saved with this request"),
+        : null,
+      ...(more
+        ? [
+            fact(k, "Effort used", "Claude does not report it"),
+            fact(
+              k,
+              "Cost",
+              Number.isFinite(e.observedUsd)
+                ? money(e.observedUsd) + " at API prices"
+                : "not reported",
+            ),
+            fact(k, "Forecast", money(e.estimateUsd)),
+            fact(
+              k,
+              "Scored on",
+              sel?.mathProxy
+                ? "general scores, standing in for maths"
+                : String(e.scoreBasis ?? e.task ?? "not recorded").replaceAll(
+                    "_",
+                    " ",
+                  ) + " tests",
+            ),
+            fact(
+              k,
+              "Benchmark",
+              sel
+                ? sel.aaSlug +
+                    ", version " +
+                    sel.benchmarkVersion +
+                    ", read " +
+                    agoText(
+                      (state.now ?? Date.now()) - e.decisionSnapshot.fetchedAt,
+                    )
+                : "none saved with this request",
+            ),
+          ]
+        : []),
     ]),
-    k.row([k.button("receipt-json", "Print as JSON", () => actions.print(e))]),
+    k.wrapRow([
+      k.button("receipt-more", more ? "Less" : "More", () =>
+        actions.draft("more", !more),
+      ),
+      ...(more
+        ? [k.button("receipt-json", "Print as JSON", () => actions.print(e))]
+        : []),
+    ]),
   ];
 }
 const PAGE = 12;
@@ -695,6 +723,7 @@ function historyView(k, elements, state, d, actions) {
       "newest first",
     ),
     pager(k, "historyPage", page, d.scoped.length, PAGE, actions),
+    activityLine(state) ? k.note("This chat: " + activityLine(state)) : null,
   ];
 }
 // The week: which model really answered, how often APEX changed it, and when.
@@ -719,18 +748,23 @@ function weekView(k, state) {
     );
   return [
     k.card([
-      k.title(r.total + " requests this week"),
+      k.title(
+        r.total + (r.total === 1 ? " request" : " requests") + " this week",
+      ),
       k.text(
-        "APEX changed " +
-          r.changed +
-          " of them (" +
-          pct(r.changed) +
-          ") from your own setting.",
+        r.changed
+          ? "APEX used another model than your own setting on " +
+              r.changed +
+              " of them (" +
+              pct(r.changed) +
+              "). Changes of effort are not counted."
+          : "All on the model you set. Changes of effort are not counted.",
       ),
       k.note(
         r.mismatched
           ? r.mismatched +
-              " were answered by a different model than APEX asked for."
+              (r.mismatched === 1 ? " was" : " were") +
+              " answered by a different model than APEX asked for."
           : "Every answer came from the model APEX asked for.",
       ),
     ]),
@@ -885,12 +919,13 @@ function setupView(k, elements, state, actions, props) {
   const d = present(state),
     ids = state.control.verifiedIds ?? [],
     fresh = state.newer ?? [],
+    newest = state.newest ?? [],
     at = state.now ?? Date.now(),
     open =
       state.ui.advanced ??
-      Boolean(d.blocker && d.status !== "Paused" && !state.newest?.length);
-  const newest = state.newest ?? [],
-    first = !ids.length && newest.length > 0;
+      (d.fix === "match" ||
+        (!newest.length && (!PLANS[state.control.backend] || !ids.length)));
+  const first = !ids.length && newest.length > 0;
   return [
     first
       ? k.card([
@@ -945,25 +980,33 @@ function setupView(k, elements, state, actions, props) {
         : null,
       check(
         k,
-        state.aaStatus === "connected",
+        d.age !== null && d.age <= 72 * 3600000,
         "Benchmarks",
-        state.aaStatus === "connected"
-          ? "Read " +
-              (d.fetchedAt ? agoText(at - d.fetchedAt) : "never") +
-              ". Next read: " +
-              (!d.nextRefreshAt || d.nextRefreshAt <= at
-                ? "now"
-                : "in " +
-                  Math.max(1, Math.round((d.nextRefreshAt - at) / 3600000)) +
-                  " h")
-          : "Not read yet. Next read: now",
+        (d.fetchedAt ? "Read " + agoText(at - d.fetchedAt) : "Not read yet") +
+          ". Next read: " +
+          (!d.nextRefreshAt || d.nextRefreshAt <= at
+            ? "now"
+            : "in " +
+              Math.max(1, Math.round((d.nextRefreshAt - at) / 3600000)) +
+              " h"),
         d.refreshEligible
           ? k.button("refresh", "Refresh", actions.refresh)
           : null,
       ),
+      state.control.backend === "api"
+        ? check(
+            k,
+            Boolean(state.control.creditsConsent),
+            "Limit",
+            state.control.creditsConsent
+              ? "Up to an estimated $" + state.control.budgetUsd
+              : "Not set, so APEX changes nothing",
+            k.button("credits", "Set", () => actions.view("credits")),
+          )
+        : null,
       k.wrapRow([
         k.button("evidence", "Compare models", () => actions.view("evidence")),
-        k.button("dashboard", "Open in a browser", actions.dashboard),
+        k.button("dashboard", "Get a browser link", actions.dashboard),
       ]),
     ]),
     k.section("Strip above the prompt", [
@@ -1141,9 +1184,12 @@ function advanced(k, elements, state, actions) {
       placeholder: "model-ID benchmark-ID effort",
       onSubmit: actions.mapping,
     }),
-    k.wrapRow([
-      k.button("credits", "API budget", () => actions.view("credits")),
-    ]),
+    // With API billing it has its own row above.
+    state.control.backend === "api"
+      ? null
+      : k.row([
+          k.button("credits", "API budget", () => actions.view("credits")),
+        ]),
   ];
 }
 export function pane(elements, props, state, actions, surface = "terminal") {

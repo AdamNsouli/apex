@@ -1,71 +1,82 @@
 # Install APEX
 
-This repository is the **apex-tools marketplace**, containing the **apex** native mod.
+## You need
 
-## Requirements
+- Claude Code **2.1.292 or newer** (`claude --version`), signed in as usual. APEX never signs you in.
+- Nothing else. Node.js 22+ is only for the optional browser workspace, and an Artificial Analysis key is optional.
 
-- Claude Code CLI **2.1.292 or newer**. Native mods first appeared earlier, but this build was tested on 2.1.292. Older CLI installations cannot execute these hooks.
-- Node.js **22+** for the local dashboard. The native routing hook runs inside Claude Code's mod runtime.
-- A personal Artificial Analysis API key and permitted use of its data.
-- A working Claude account or Anthropic API configuration. APEX does not log you in.
-
-Check `claude --version` and `node --version`. If prerequisites are missing, upgrade through the official installers before installing this mod. APEX does not silently update Claude or global Node installations.
-
-## Installation
+## Install
 
 ```sh
 claude plugin marketplace add AdamNsouli/apex
 claude plugin install apex@apex-tools --scope user
 ```
 
-Inside Claude Code the corresponding commands are `/plugin marketplace add AdamNsouli/apex` and `/plugin install apex@apex-tools`. Follow Claude's native trust prompts. Reload using `/reload-plugins` if available, or restart the session.
+Inside Claude Code the same commands are `/plugin marketplace add AdamNsouli/apex` and `/plugin install apex@apex-tools`. Follow Claude's own trust prompts, then restart Claude Code or use `/reload-plugins`. Chats that were already open keep the old version until they are restarted.
 
-The terminal prompt dock appears automatically. Open `/apex rail` and run `/apex doctor`. `/apex dashboard` is optional. The latter prints a clickable private loopback URL. Keep its fragment token private. Node must be on Claude's PATH; `APEX_NODE` can select an explicit executable when it is not.
+## Start
 
-## Activate evidence-backed routing
+1. Type `/apex` and open **Setup**.
+2. Press how you pay: **Claude subscription** or **Anthropic API**. This also allows the newest Haiku, Sonnet and Opus on your account. Fable uses a plan much faster, so you add it yourself: `/apex confirm-models claude-fable-5-2`.
+3. Send a message. The strip above the prompt shows what APEX picked.
 
-1. Supply `APEX_AA_API_KEY` in the Claude process environment for a browser-free setup, or open **Settings** in the dashboard and enter your AA key. A key entered in the browser stays in companion memory and disappears when the companion closes. Do not put credentials in Git, prompts or the installation command.
-2. In the native **Settings** view, select your actual account backend and enter exact available model IDs. Native **Compare model evidence** shows discovered pairs and AA variant slugs. Effort variants of confirmed models join automatically; use `/apex map` only to override them. When the daily refresh finds a new model, the rail says so; add it with `/apex confirm-models ID...` if your plan includes it. The browser **Settings → Access** step additionally has complete selection forms. Confirm availability. Verify exact benchmark variant and effort mappings when IDs differ; `/apex map-efforts RUNTIME_ID` confirms all of a model's exact effort variants at once and lists what it saved. Model/effort support comes from the discovered runtime capabilities, not a guessed model-family list.
-3. Select a mode. If you pinned model or effort in settings/environment, or used `/model`, `/effort` or `/config` to override them, explicitly resume with `/apex auto` after verifying setup. APEX uses manual hold until you choose to relinquish that override.
+If the strip says **Paused**, you have a model or effort pinned in settings, or chose one with `/model` or `/effort`. Press **Resume** when you want APEX to choose again.
 
-For a direct API backend, APEX holds native settings until you explicitly permit routing in native **Settings → APEX routing consent** (enter a positive estimate budget and select **Allow within estimate budget**) or with browser **Credits** and an estimate budget, or `/apex credits allow 5` for a $5 API-equivalent routing budget. Consent resets on a new or cleared session. This grants consent to APEX; it does not change account billing or guarantee a $5 bill cap. Use `/usage-credits` yourself for Claude account extra usage.
+On **API billing** APEX changes nothing until you set a limit: Setup → Advanced → **API budget**, or `/apex credits allow 5` for an estimated $5. That is a limit on what APEX decides, not on your bill, and it ends with the session.
+
+Something wrong? `/apex doctor` prints the version, the plan, the models, the age of the benchmarks and what is missing.
 
 ## Commands
 
-| Command                                            | Effect                                                                                                               |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `/apex`, `/apex rail`                              | Open compact native rail                                                                                             |
-| `/apex inspect`, `/apex timeline`, `/apex receipt` | Open the integrated native inspector                                                                                 |
-| `/apex setup`, `/apex controls`                    | Open contextual setup and settings                                                                                   |
-| `/apex`                                            | Open the panel; print version, mode and routing status                                                               |
-| `/apex quality-once`, `/apex quality-once cancel`  | Arm/cancel Max Power for the next main dispatch                                                                      |
-| `/apex dock expanded`, `compact`, `hidden`         | Persist the terminal dock display preference                                                                         |
-| `/apex dashboard`                                  | Start/open link for authenticated local dashboard                                                                    |
-| `/apex mode speed`                                 | Change mode: `balanced`, `cost`, `time`, `power`, `speed`, `power+speed` (old `eco`, `quality`, `sports` still work) |
-| `/apex auto`                                       | Resume automatic routing and relinquish APEX's detected pin hold                                                     |
-| `/apex hold`                                       | Keep native request settings                                                                                         |
-| `/apex why`                                        | Latest request receipt                                                                                               |
-| `/apex models`                                     | Joined model/effort catalogue and exclusions                                                                         |
-| `/apex doctor`                                     | Version, host, discovery, data, pin and backend status                                                               |
-| `/apex refresh`                                    | Request background refresh within daily source limits                                                                |
-| `/apex credits allow USD_CAP`                      | Grant APEX routing consent and estimate budget                                                                       |
-| `/apex credits off`                                | Revoke APEX consent; account billing unchanged                                                                       |
-| `/apex allow-models subscription ID...`            | Confirm model access; `api` also accepted                                                                            |
-| `/apex confirm-models ID...`                       | Add models your plan includes to the confirmed ones                                                                  |
-| `/apex ultracode off`, `/apex ultracode auto`      | Rule ultracode out in every mode, or restore it for the speed modes and Max Power                                    |
-| `/apex map RUNTIME_ID AA_SLUG EFFORT`              | Save verified exact mapping; effort may be `default`                                                                 |
-| `/apex map-efforts RUNTIME_ID...`                  | Confirm every exact effort variant of a model in one step                                                            |
+| Command                                                 | Effect                                                                         |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `/apex`                                                 | Open the panel                                                                 |
+| `/apex demo`, `/apex demo off`                          | Fill it with labelled made-up data, or remove that                             |
+| `/apex mode save`, `balanced`, `best`                   | Change the mode                                                                |
+| `/apex quality-once`, `/apex quality-once cancel`       | Max Power for the next message                                                 |
+| `/apex hold`, `/apex auto`                              | Pause, resume                                                                  |
+| `/apex why`                                             | The last pick in full, as text                                                 |
+| `/apex report`                                          | Which models answered in the last 7 days                                       |
+| `/apex main lock`, `auto`                               | Keep the main chat on its model (default), or let it move when that pays back  |
+| `/apex agents auto`, `off`                              | Judge and guide subagents, or leave them alone                                 |
+| `/apex ultracode auto`, `off`                           | Let the mode use Claude Code's multi-agent mode for big tasks, or never        |
+| `/apex reader auto`, `local`                            | Let Haiku rate longer prompts, or use word rules only                          |
+| `/apex learning`, `/apex learning reset`                | What it learned from bad answers, or forget it                                 |
+| `/apex limits auto`, `off`                              | Pick cheaper near a plan limit, or ignore limits                               |
+| `/apex output trim`, `off`                              | Shorten very long command output for Claude, or not                            |
+| `/apex context on`, `off`, `200k`                       | Offer to compact a long chat, never, or from this size                         |
+| `/apex dock expanded`, `compact`, `hidden`              | Two rows, one row or no strip                                                  |
+| `/apex confirm-models ID...`                            | Allow more models                                                              |
+| `/apex refresh`                                         | Read the benchmarks now, within the daily limit                                |
+| `/apex overhead`                                        | What your tools and instructions add to every request                          |
+| `/apex guidance ID`                                     | Prompting notes for a model                                                    |
+| `/apex doctor`, `/apex models`                          | Health check, every model with its scores                                      |
+| `/apex map ID BENCHMARK EFFORT`, `/apex map-efforts ID` | Match a model to its benchmark by hand                                         |
+| `/apex credits allow USD`, `/apex credits off`          | API budget for APEX's decisions                                                |
+| `/apex dashboard`                                       | Optional browser workspace. Its link holds a private token, so do not share it |
 
-Native model and effort overrides suspend APEX. Live mode changes acknowledge a revision; the current streamed response is never interrupted or restarted by the mode switch.
+## An Artificial Analysis key (optional)
 
-## Update or remove
+APEX reads the public model pages once a day without a key. To use your own key, set `APEX_AA_API_KEY` in the environment Claude Code starts in, or enter it in the browser workspace, where it is kept in memory only. Never put it in a prompt or in Git.
 
-Update with `claude plugin marketplace update apex-tools`, then `claude plugin update apex@apex-tools` and reload/restart. Remove with `claude plugin uninstall apex@apex-tools --scope user`, then `claude plugin marketplace remove apex-tools` if no longer needed. Closing the browser does not stop routing; use `/apex hold` or disable/uninstall the mod. The local companion shuts down on normal native session exit, or after ten minutes without a native heartbeat.
+## Update
 
-Local preferences and cached benchmarks are managed by Claude's plugin store. Export your session receipts before restarting; do not expect the current in-memory timeline to survive reloads.
+```sh
+claude plugin marketplace update apex-tools
+claude plugin update apex@apex-tools --scope user
+```
 
-## Installer helper
+Then restart. Settings, history and what it learned are kept. New models are offered in the strip, never switched on by an update.
 
-After cloning and reviewing this repository, `node scripts/install.mjs` runs the same two official installation commands. `node scripts/install.mjs --local` installs from the inspected checkout. It checks versions and never changes global installations or billing.
+## Remove
 
-Quality once preserves the base mode and every guard. Agent requests do not consume it. A main dispatch consumes it even when a guard retains native settings; restart/clear cancels any unused arm. Receipt evidence is frozen at dispatch and does not change after catalogue refresh.
+```sh
+claude plugin uninstall apex@apex-tools --scope user
+claude plugin marketplace remove apex-tools
+```
+
+To stop it without removing it, use `/apex hold`.
+
+## From a checkout
+
+`node scripts/install.mjs` runs the two official commands; `node scripts/install.mjs --local` installs the checkout you are in. It never changes other installations or billing.

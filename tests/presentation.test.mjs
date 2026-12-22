@@ -33,7 +33,7 @@ test("mode acknowledgment waits for main consumption; unrelated revisions do not
     mode: "best",
     expectedRevision: 0,
   });
-  assert.equal(present(s).pendingText, "Best saved · next main request");
+  assert.equal(present(s).pendingText, "Best starts with your next message");
   s.control = captureDispatch(s.control, "main-1").next;
   assert.equal(present(s).pendingText, null);
   s.control = applyControl(s.control, {
@@ -134,11 +134,11 @@ test("readiness distinguishes disconnection, pins, expired evidence, access and 
       catalogue: [],
       control: { ...s.control, verifiedIds: [] },
     }).blocker,
-    /models it includes/,
+    /how you pay/,
   );
   assert.match(
     present({ ...s, control: { ...s.control, backend: "api" } }).blocker,
-    /estimate budget/,
+    /dollar limit/,
   );
 });
 test("unknown costs never become zero or pretend to be a complete total", () => {

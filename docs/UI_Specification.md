@@ -1,4 +1,4 @@
-# APEX interface specification — 0.3.0-beta.1
+# APEX interface specification
 
 The distinguishing object is the route through a task. Information geometry follows recorded events; decoration cannot invent progress, work plans, task success, savings or parent relationships. Product identity is APEX; publisher identity is APEX by Zoran. The Zoran symbol appears only in About/setup and publishing material.
 
@@ -34,4 +34,4 @@ The strip yields to native surveys, preserves other mods and suppresses duplicat
 
 Every actionable control routes to real host or local state. Unavailable actions are disabled in the browser and noninteractive dim text in the native SDK. No UI exploration calls a model. Acknowledgment and main-request consumption are separate; current streams are never restarted.
 
-Verification and known limits live in Release_Results.md. This specification describes shipped behavior; the original creation pack is retained only as historical design material.
+Verification and known limits live in Verification_And_Limits.md. This specification describes shipped behavior; the original creation pack is retained only as historical design material.
