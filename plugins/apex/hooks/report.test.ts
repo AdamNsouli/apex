@@ -189,7 +189,7 @@ test("finished requests are recorded and /apex report charts them", async ($, on
   });
   expect(await ui.find({ type: "Text", text: "Who answered" })).toBeDefined();
   expect(
-    await ui.find({ type: "Text", text: /APEX changed 2 of them \(100%\)/ }),
+    await ui.find({ type: "Text", text: /on 2 of them \(100%\)/ }),
   ).toBeDefined();
   expect(await ui.find({ type: "Text", text: /100% \(2\)/ })).toBeDefined();
   expect(await ui.find({ type: "Text", text: "By day" })).toBeDefined();

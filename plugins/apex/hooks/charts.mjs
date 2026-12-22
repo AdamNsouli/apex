@@ -72,7 +72,7 @@ export const mixLegend = (k, mix, { percent = false } = {}) =>
               " " +
               (percent
                 ? Math.round(m.share * 100) + "% (" + m.count + ")"
-                : m.count),
+                : "× " + m.count),
           ),
         ]),
       ),

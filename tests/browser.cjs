@@ -231,7 +231,7 @@ const path = require("node:path");
     assert.equal(ledger.events[0].mode, "balanced");
     assert.equal(ledger.events[0].status, "streaming");
     await page
-      .getByText("Best saved · next main request", { exact: true })
+      .getByText("Best starts with your next message", { exact: true })
       .first()
       .waitFor();
     await page.locator("#quality-once").click();

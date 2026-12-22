@@ -362,11 +362,16 @@ const publicState = () => ({
   pins,
   evidenceFetchedAt: aa?.fetchedAt ?? null,
   // 0 (eligible now) while models have never been discovered, null until AA has been fetched.
-  nextRefreshAt: lastAARefresh
-    ? lastRefresh
-      ? Math.min(lastAARefresh + 86400000, lastRefresh + 86400000)
-      : 0
-    : null,
+  // With no key, the public pages are the benchmarks and their daily read counts.
+  nextRefreshAt:
+    lastAARefresh || lastPages
+      ? lastRefresh
+        ? Math.min(
+            Math.max(lastAARefresh, lastPages) + 86400000,
+            lastRefresh + 86400000,
+          )
+        : 0
+      : null,
   refreshBusy,
   events: ledger.events,
   runtime,
@@ -619,8 +624,9 @@ async function dashboard($) {
 }
 async function uiAction($, run, notice = "") {
   try {
-    await run();
-    nativeUi.notice = notice;
+    // What the action itself says happened wins over the usual words.
+    const said = await run();
+    nativeUi.notice = typeof said === "string" ? said : notice;
     nativeUi.noticeError = false;
   } catch (error) {
     nativeUi.notice =
@@ -860,9 +866,11 @@ function nativeActions($) {
       draw($);
     },
     // Straight to what is missing, from the strip or the panel.
-    setup: async () => {
-      if (nativeUi.paneShown) nativeActions($).view("settings");
-      else await nativeActions($).open("settings");
+    setup: async (fix) => {
+      const view = fix === "budget" ? "credits" : "settings";
+      if (fix === "match") nativeUi.advanced = true;
+      if (nativeUi.paneShown) nativeActions($).view(view);
+      else await nativeActions($).open(view);
     },
     useNewer: (ids) => newerActions($).use(ids),
     // First-time setup in one press: the plan, and the models it may use.
@@ -910,6 +918,8 @@ function nativeActions($) {
     },
     backend: (value) => {
       nativeUi.backend = value;
+      // Setting it by hand: do not fold the page away half-way.
+      nativeUi.advanced = true;
     },
     ids: (value) => {
       nativeUi.ids = value;
@@ -998,25 +1008,32 @@ function nativeActions($) {
         "Saved.",
       ),
     refresh: () =>
-      uiAction(
-        $,
-        async () => {
-          now = await $.clock.now();
-          if (
-            refreshBusy ||
-            (lastAARefresh &&
-              now < Math.min(lastAARefresh + 86400000, lastRefresh + 86400000))
-          )
-            throw new Error(
-              "Refresh is not eligible yet; previous evidence is retained.",
-            );
-          await refresh($, true);
-        },
-        "Benchmarks refreshed.",
-      ),
+      uiAction($, async () => {
+        now = await $.clock.now();
+        if (
+          refreshBusy ||
+          (lastAARefresh &&
+            now < Math.min(lastAARefresh + 86400000, lastRefresh + 86400000))
+        )
+          throw new Error(
+            "Refresh is not eligible yet; previous evidence is retained.",
+          );
+        const before = [aa?.fetchedAt, lastPages, lastRefresh].join();
+        refreshError = null;
+        await refresh($);
+        if (refreshError)
+          throw new Error(
+            "The read did not work, so the last benchmarks stay in use.",
+          );
+        return [aa?.fetchedAt, lastPages, lastRefresh].join() === before
+          ? "Nothing newer could be read. APEX tries again by itself."
+          : "Benchmarks refreshed.";
+      }),
     dashboard: () =>
       uiAction($, async () => {
-        await $.ui.log("Open local APEX console: " + (await dashboard($)));
+        const url = await dashboard($);
+        await $.ui.log("Open local APEX console: " + url);
+        return "Open this on this computer, and do not share it: " + url;
       }),
   };
 }
