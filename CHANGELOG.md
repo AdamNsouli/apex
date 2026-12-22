@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.25.0-beta.1
+
+New: current models, and no more silent idling.
+
+- **Idle on a new model:** when the chat was set to a model APEX had not been told about, every main request was left alone and nothing said so. The chat's own model now counts as usable, and other newer models on the account are offered in the strip with "Use them" and "Not now".
+- **Agents were downgraded:** an agent inheriting such a model was moved to an older, weaker one that cost more. It now stays on the newer model.
+- **Scores:** Opus 5.6, Sonnet 5.6 and Fable 5.2 added, all five efforts, AA index 5.1. The coding and agentic scores had been ignored since AA moved from 5 to 5.1, so every task was judged on the general score.
+- **Daily refresh without a key:** APEX reads AA's public model pages once a day. An API key still works and is now optional.
+- **Wait limits work again:** AA stopped reporting response times to the free key, which switched the limits off. APEX falls back to AA's time per benchmark task.
+- **Effort changes keep the cache** on Opus 5.5+, Sonnet 5.5+, Fable 5.1+ and Haiku 5.5 when Claude Code talks to Anthropic directly. APEX no longer prices them as a rewrite there. Gateways, cloud providers and older models are priced as before.
+- Prompting guidance for the 5.6 models reviewed 22 Dec 2026.
+- `scripts/replay.mjs` gained `--models`, `--lock` and `--effort-rewrites`.
+
+Measured offline on 200 labelled prompts, chat set to Opus 5.6 high, main chat locked: 87% of the benchmark cost of always using high, and none below the labelled need. The previous version could not route that chat at all.
+
 ## 0.24.0-beta.1
 
 New: the main chat stays on its model (`/apex main lock|auto`).

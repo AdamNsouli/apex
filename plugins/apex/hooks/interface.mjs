@@ -385,6 +385,26 @@ export function contextRow(elements, props, offer, actions) {
     k.button("context-dismiss", "Not now", actions.dismiss),
   ]);
 }
+// One row when a newer version of a model you allowed is on your account. "Use them"
+// is your confirmation; "Not now" hides the row for those models.
+export function newerRow(elements, props, state, ids, actions) {
+  const width = Math.max(16, (props.bodyColumns ?? 80) - 2),
+    k = kit(elements, width),
+    names = ids.map((id) => modelName(state, id).replace(/^Claude /, ""));
+  return k.row([
+    k.text("APEX", { bold: true }),
+    k.text(
+      names.join(" and ") +
+        (ids.length === 1 ? " is" : " are") +
+        " on your account. Let APEX use " +
+        (ids.length === 1 ? "it?" : "them?"),
+    ),
+    k.button("newer-use", ids.length === 1 ? "Use it" : "Use them", () =>
+      actions.use(ids),
+    ),
+    k.button("newer-skip", "Not now", () => actions.skip(ids)),
+  ]);
+}
 export function dock(elements, props, state, actions) {
   if (
     state.ui.dock === "hidden" ||

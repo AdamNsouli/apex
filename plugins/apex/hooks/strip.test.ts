@@ -42,7 +42,7 @@ test("demo fills the strip with labelled sample data, and off removes it", async
     props: strip(120),
   });
   expect(
-    await ui.find({ type: "Text", text: /Sonnet 5\.5 \/ Medium/ }),
+    await ui.find({ type: "Text", text: /Sonnet 5\.6 \/ Medium/ }),
   ).toBeDefined();
   // Plan usage is two meters: a coloured fill, a dim track and the figure.
   expect(await ui.find({ type: "Text", text: "82%" })).toBeDefined();

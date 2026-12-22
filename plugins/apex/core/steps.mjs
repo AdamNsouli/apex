@@ -4,8 +4,7 @@
 //   same model (quality first, like a measured capability gain);
 // - only clean read/search calls → "routine": one notch lower, but only while it
 //   still meets the task's floor, outside critical work and repeated failures,
-//   and only when Claude Code sends effort per message (per_turn_effort), since
-//   otherwise each effort change rewrites the cached conversation;
+//   and only where an effort change keeps the cached conversation;
 // - anything else → no step hint; the task's own pick applies.
 import { isExploration } from "./delegation.mjs";
 
@@ -31,12 +30,41 @@ export function stepHint(index, previous) {
   if (previous.explore === previous.tools) return "routine";
   return null;
 }
-// "per_message" when Claude Code sends effort with each message (keeps the
-// cache), "per_request" otherwise.
-export function effortCacheModeFrom(capabilities) {
-  return /\bper_turn_effort\b/.test(String(capabilities ?? ""))
+// Whether a change of effort keeps the cached conversation. Claude Code sends effort
+// with each message, which keeps it, on an API key or a subscription for Opus 5.5+,
+// Sonnet 5.5+, Fable 5.1+ and Haiku 5.5 (code.claude.com/docs/en/prompt-caching,
+// read 22 Dec 2026; 120 real effort changes on the maintainer's computer kept it every
+// time). Anything else is priced as a rewrite: betas turned off, a gateway, a cloud
+// provider. `cacheKept` checks the claim on every change while a session runs.
+const KEEPS = { opus: 505, sonnet: 505, fable: 501, haiku: 505 };
+export function effortCacheModeFrom(env = {}) {
+  if (/\bper_turn_effort\b/.test(String(env.capabilities ?? "")))
+    return "always";
+  return env.disableBetas || env.gateway || env.cloud
+    ? "per_request"
+    : "per_message";
+}
+export function effortCacheModeFor(model, sessionMode) {
+  // Set by hand for this setup: taken at its word until a change loses the cache.
+  if (sessionMode === "always") return "per_message";
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(
+    model ?? "",
+  );
+  return m &&
+    sessionMode === "per_message" &&
+    Number(m[2]) * 100 + Number(m[3] ?? 0) >= (KEEPS[m[1]] ?? Infinity)
     ? "per_message"
     : "per_request";
+}
+// Two main requests in a row, { model, effort, at, read, total }: did an effort
+// change keep the cache? null when the pair cannot tell (same effort, another model,
+// a short or compacted context, or longer apart than the cache lives).
+export function cacheKept(previous, next) {
+  if (!previous || !next || previous.model !== next.model) return null;
+  if (previous.effort === next.effort || previous.total < 20000) return null;
+  if (next.at - previous.at > 240000 || next.total < previous.total * 0.9)
+    return null;
+  return next.read >= previous.total * 0.5;
 }
 const rank = (e) => EFFORTS.indexOf(e ?? "");
 // The same model one notch up (recover) or down (routine) from `winner`, from

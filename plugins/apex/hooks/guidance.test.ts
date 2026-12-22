@@ -18,7 +18,7 @@ test("Anthropic guidance is available through the native command without authori
     writes[e.key] = e.value;
     return { value: undefined };
   });
-  const clock = mock.clock(on, { now: Date.parse("2026-11-23T12:00:00Z") });
+  const clock = mock.clock(on, { now: Date.parse("2026-12-22T12:00:00Z") });
   mock.env(on, {});
   on("session.version", () => ({ value: { version: "2.1.325" } }));
   on("settings.read", () => ({ value: {} }));
@@ -36,16 +36,16 @@ test("Anthropic guidance is available through the native command without authori
   await clock.settle();
   const before = JSON.stringify(writes.control);
   const result = (
-    await $.command.run({ command: "apex", args: "guidance claude-opus-5-5" })
+    await $.command.run({ command: "apex", args: "guidance claude-opus-5-6" })
   ).text;
   expect(result).toContain("API default medium");
   expect(result).toContain("User-confirmed: no");
-  expect(result).toContain("per_turn_effort");
+  expect(result).toContain("An effort change keeps it");
   expect(result).toContain("platform.claude.com");
   expect(JSON.stringify(writes.control)).toBe(before);
   const doctor = JSON.parse(
     (await $.command.run({ command: "apex", args: "doctor" })).text,
   );
-  expect(doctor.guidance.reviewedAt).toBe("2026-11-23");
+  expect(doctor.guidance.reviewedAt).toBe("2026-12-22");
   expect(doctor.guidance.stale).toBe(false);
 });

@@ -13,7 +13,7 @@ import {
 import { freezeDecision } from "../plugins/apex/core/receipt.mjs";
 import { createCompanion } from "../plugins/apex/companion/server.mjs";
 
-const NOW = Date.parse("2026-11-23T12:00:00Z");
+const NOW = Date.parse("2026-12-22T12:00:00Z");
 const record = (effort, score, cost, extra = {}) => ({
   runtimeId: "synthetic",
   effort,
@@ -166,7 +166,7 @@ test("historical receipts freeze both benchmark evidence and the advice/cache as
     fetchedAt: NOW,
     now: NOW,
   });
-  assert.equal(snap.modelGuidance.reviewedAt, "2026-11-23");
+  assert.equal(snap.modelGuidance.reviewedAt, "2026-12-22");
   assert.equal(snap.modelGuidance.apiDefaultEffort, "medium");
   assert.equal(snap.effortCacheMode, "unknown");
   assert.ok(Object.isFrozen(snap.modelGuidance.thinking));

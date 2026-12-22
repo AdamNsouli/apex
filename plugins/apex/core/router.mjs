@@ -638,6 +638,16 @@ export function route({
     eligible = eligible.filter(
       (m) => m.evidence.scores[basis] >= baseline.evidence.scores[basis],
     );
+  // One speed measure for every pair: median response time where all have it, else
+  // time per benchmark task where all have that, else none (no wait limit).
+  const measured = (k) =>
+    eligible.length > 0 &&
+    eligible.every((m) => finite(m.evidence[k]) !== null);
+  const waitBasis = measured("latencyMs")
+    ? "latency"
+    : measured("taskTimeMs")
+      ? "task_time"
+      : "latency";
   const candidates = eligible.map((m) => ({
     model: m.runtimeId,
     effort: m.effort ?? undefined,
@@ -645,7 +655,8 @@ export function route({
     benchmarkVersion: m.evidence.benchmarkVersion,
     costPerTaskUsd: finite(m.evidence.benchmarkCostPerTask),
     costUpperUsd: forecastCost(m.evidence, inputTokens, m.outputCap),
-    latencyMs: m.evidence.latencyMs,
+    latencyMs:
+      waitBasis === "task_time" ? m.evidence.taskTimeMs : m.evidence.latencyMs,
     record: m,
   }));
   const cacheModel = lastModel ?? original.model;
@@ -658,7 +669,7 @@ export function route({
     cacheModel +
       "|" +
       (lastModel ? (lastEffort ?? "default") : (original.effort ?? "default")),
-    { tier: tierFor(intent) },
+    { tier: tierFor(intent), waitBasis },
   );
   if (r.kind !== "select") return hold(original, r.reason);
   let winner = r.selected;
@@ -781,6 +792,7 @@ export function route({
     ranked: r.ranked.map(({ record, ...p }) => p),
     task,
     scoreBasis: basis,
+    waitBasis,
     tier: r.tier,
     risk: intent.risk,
     cacheAssessment,

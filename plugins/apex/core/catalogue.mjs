@@ -1,4 +1,5 @@
 import { TASK_SCORES } from "./task-scores.mjs";
+import { pickTests } from "./aa-pages.mjs";
 export const LEVELS = ["low", "medium", "high", "xhigh", "max"];
 // AA API field per kind of task. Since AA's index v5 the API no longer fills the
 // coding and agentic indices; those, reasoning and knowledge come from the per-task
@@ -18,30 +19,24 @@ export const TASK_INDEX = Object.freeze({
 });
 export const finite = (x) =>
   typeof x === "number" && Number.isFinite(x) ? x : null;
-// The single benchmarks behind each task score (AA index v5), each a 0-1 pass rate.
-// coding: Terminal-Bench 4.0 and FrontierCode 2.0 (real repositories, terminals).
-// agentic_coding: AutomationBench (tool and SaaS workflows) and Terminal-Bench 4.0.
+// The single benchmarks behind each task score, each a 0-1 pass rate, by family
+// (aa-pages.mjs keeps the version AA measured).
+// coding: Terminal-Bench and FrontierCode (terminals, real repositories).
+// agentic_coding: AutomationBench (tool and SaaS workflows) and Terminal-Bench.
 // math: HLE-Diamond and CritPt (hard reasoning). knowledge: AA-Omniscience accuracy.
-export const EVAL_FIELDS = Object.freeze([
-  "terminalBench40",
-  "frontierCode20",
-  "automationBenchPartialScore",
-  "hleDiamond",
-  "critptAgenticHard",
-  "omniscienceAccuracy",
-  "gdpval",
-]);
-export const TASK_FROM_EVALS = Object.freeze({
-  coding: ["terminalBench40", "frontierCode20"],
-  agentic_coding: ["automationBenchPartialScore", "terminalBench40"],
-  math: ["hleDiamond", "critptAgenticHard"],
-  knowledge: ["omniscienceAccuracy"],
+export const TASK_FROM_TESTS = Object.freeze({
+  coding: ["terminal", "repo"],
+  agentic_coding: ["automation", "terminal"],
+  math: ["hle", "critpt"],
+  knowledge: ["omniscience"],
 });
-export function taskScoresFromEvals(row) {
+// `fields` names the test version used per family (pickTests), the same one for
+// every compared row.
+export function taskScoresFromTests(row, fields = pickTests([row ?? {}])) {
   if (!row) return {};
   return Object.fromEntries(
-    Object.entries(TASK_FROM_EVALS).flatMap(([task, fields]) => {
-      const v = fields.map((f) => finite(row[f]));
+    Object.entries(TASK_FROM_TESTS).flatMap(([task, families]) => {
+      const v = families.map((f) => finite(row.tests?.[fields[f]]));
       return v.every((x) => x !== null)
         ? [
             [
@@ -55,12 +50,26 @@ export function taskScoresFromEvals(row) {
     }),
   );
 }
-// Fills the task scores the API left empty from the snapshot, for the same index
-// version only (a new methodology rescales every score, so old ones cannot mix in).
-export function withTaskScores(a, snapshot = TASK_SCORES) {
+// The page snapshot to use beside rows of index version `version`: the last one this
+// computer read, else the one shipped with APEX. A new index version rescales every
+// score, so a snapshot of another version is never mixed in.
+export function snapshotFor(version, stored = null, shipped = TASK_SCORES) {
+  return (
+    [stored, shipped].find(
+      (s) => s?.models && String(s.version) === String(version),
+    ) ?? null
+  );
+}
+// Fills what the API left empty (per-task scores, time per task) from the snapshot.
+export function withTaskScores(a, snapshot = TASK_SCORES, fields = undefined) {
   if (!a?.scores || !snapshot?.version) return a;
   if (String(a.benchmarkVersion) !== String(snapshot.version)) return a;
-  const extra = taskScoresFromEvals(snapshot.models?.[a.slug]);
+  const row = snapshot.models?.[a.slug];
+  if (!row) return a;
+  const extra = {
+    ...row.sectors,
+    ...taskScoresFromTests(row, fields ?? pickTests([row])),
+  };
   const scores = { ...a.scores };
   let filled = false;
   for (const [t, v] of Object.entries(extra))
@@ -68,7 +77,55 @@ export function withTaskScores(a, snapshot = TASK_SCORES) {
       scores[t] = v;
       filled = true;
     }
-  return filled ? { ...a, scores, taskScoresFrom: snapshot.capturedAt } : a;
+  const taskTimeMs =
+    finite(a.taskTimeMs) ??
+    (finite(row.timePerTaskS) === null ? null : row.timePerTaskS * 1000);
+  return {
+    ...a,
+    scores,
+    taskTimeMs,
+    ...(filled
+      ? {
+          taskScoresFrom:
+            snapshot.capturedAt ??
+            new Date(snapshot.at ?? 0).toISOString().slice(0, 10),
+        }
+      : {}),
+  };
+}
+// The benchmark catalogue built from the public pages alone, in the API's shape, so
+// APEX routes without an Artificial Analysis key. Anthropic bills a five-minute
+// cache write at 1.25x the input price; the pages do not list it.
+export function catalogueFromPages(snapshot) {
+  if (!snapshot?.version || !snapshot.models) return null;
+  return {
+    models: Object.entries(snapshot.models).map(([slug, row]) => ({
+      id: slug,
+      slug,
+      name: row.name,
+      ...parseEffortName(row.name),
+      benchmarkVersion: String(snapshot.version),
+      scores: {
+        ...Object.fromEntries(Object.keys(TASK_INDEX).map((t) => [t, null])),
+        ...row.sectors,
+        general: finite(row.general),
+      },
+      rawEvaluations: {},
+      prices: {
+        ...row.prices,
+        cacheWrite:
+          finite(row.prices?.input) === null
+            ? null
+            : Number((row.prices.input * 1.25).toFixed(4)),
+      },
+      benchmarkCostPerTask: finite(row.costPerTask),
+      latencyMs: null,
+    })),
+    version: String(snapshot.version),
+    tier: "public pages",
+    fetchedAt: snapshot.at,
+    source: "https://artificialanalysis.ai/models",
+  };
 }
 export function runtimeModels(body) {
   if (!Array.isArray(body?.data)) throw new Error("Invalid runtime catalogue");
@@ -189,6 +246,29 @@ export function suggestMappings(runtimeModel, aa) {
       : [];
   });
 }
+// "claude-opus-5-6-high" → "claude-opus-5-6".
+export const releaseOf = (slug) =>
+  String(slug ?? "").replace(/-(?:low|medium|high|xhigh)$/, "");
+// Models on the account that are newer versions of ones you confirmed (Opus 5.6 when
+// you confirmed Opus 5.5) and are not confirmed themselves. Another family (a dearer
+// line you never allowed) is never proposed.
+const lineVersion = (id) => {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?$/.exec(id ?? "");
+  return m
+    ? { line: m[1], version: Number(m[2]) * 100 + Number(m[3] ?? 0) }
+    : null;
+};
+export function newerModels(runtime, verifiedIds = []) {
+  const top = new Map();
+  for (const v of verifiedIds.map(lineVersion).filter(Boolean))
+    top.set(v.line, Math.max(top.get(v.line) ?? 0, v.version));
+  return runtime
+    .map((m) => m.id)
+    .filter((id) => {
+      const v = lineVersion(id);
+      return v && top.has(v.line) && v.version > top.get(v.line);
+    });
+}
 // Only exact identities are joined; human name similarity is displayed as a setup
 // aid, never routing authority. Where you saved mappings for a model they are the
 // whole truth for it. Otherwise the exact effort variants AA publishes for it join
@@ -202,9 +282,18 @@ export function joinCatalogue(
   benchmarks,
   mappings = [],
   verifiedIds = [],
+  pages = null,
 ) {
   const allowed = new Set(verifiedIds);
-  const aa = benchmarks.map((a) => withTaskScores(withNamedEffort(a)));
+  const snapshot = snapshotFor(benchmarks[0]?.benchmarkVersion, pages);
+  // One test version for every row that can be compared here.
+  const usable = Object.entries(snapshot?.models ?? {})
+    .filter(([slug]) => allowed.has(releaseOf(slug)))
+    .map(([, row]) => row);
+  const fields = pickTests(usable);
+  const aa = benchmarks.map((a) =>
+    withTaskScores(withNamedEffort(a), snapshot, fields),
+  );
   return runtime.flatMap((m) => {
     const explicit = mappings.filter((x) => x.runtimeId === m.id);
     const auto = explicit.length ? [] : suggestMappings(m, aa);

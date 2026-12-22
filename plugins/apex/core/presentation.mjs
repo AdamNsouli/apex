@@ -1,6 +1,6 @@
 import { duration, verdict } from "./receipt.mjs";
 import { migrateMode } from "./scoring.mjs";
-export const VERSION = "0.24.0-beta.1";
+export const VERSION = "0.25.0-beta.1";
 export const MODES = {
   save: {
     label: "Save",
@@ -93,7 +93,7 @@ export const REASONS = {
   step_effort_recover:
     "One effort notch higher for this step: a tool call in the step before it failed.",
   step_effort_routine:
-    "One effort notch lower for this step: the step before it only read and searched, and Claude Code sends effort per message, so the cache is kept.",
+    "One effort notch lower for this step: the step before it only read and searched. The cached conversation is kept.",
   specified_execution_policy:
     "The implementation has a concrete supplied contract. Selected against the current mode's implementation floor; safety constraints and high-risk classification remain visible.",
   execution_failure_escalation:
@@ -138,7 +138,7 @@ export const REASONS = {
   switch_cost_unknown:
     "Stayed on the model that holds this chat: the prices needed to judge a move are missing.",
   effort_change_does_not_pay_back:
-    "Kept the eligible cached effort: the alternative's estimated benefit does not repay a prompt-cache rewrite (Claude Code sends effort per request unless per_turn_effort is enabled).",
+    "Kept the eligible cached effort: the alternative's estimated benefit does not repay storing the conversation again (this setup does not keep the cache when effort changes).",
   effort_change_cost_unknown:
     "Kept the eligible cached effort: the cache prices needed to evaluate an effort change are missing.",
   save_policy:
@@ -256,11 +256,25 @@ export function present(
         : "Benchmark data expired. Refresh it to start routing again.";
   } else if (
     !["api", "subscription"].includes(control.backend) ||
-    !control.verifiedIds?.length
+    (!control.verifiedIds?.length && !state.catalogue?.some((m) => m.routable))
   ) {
     status = "Watching only";
     tone = "attention";
     blocker = "Confirm your plan and the models it includes in Setup.";
+  } else if (
+    all.findLast((e) => e.kind !== "tool" && !e.agentId)?.reason ===
+    "baseline_evidence_unknown"
+  ) {
+    // Never idle in silence: say which model has nothing to be judged on.
+    status = "Watching only";
+    tone = "attention";
+    blocker =
+      "No benchmarks yet for " +
+      modelName(
+        state,
+        all.findLast((e) => e.kind !== "tool" && !e.agentId).original?.model,
+      ) +
+      ", so APEX keeps your settings.";
   } else if (!state.catalogue?.some((m) => m.routable)) {
     status = "Watching only";
     tone = "attention";
@@ -302,6 +316,7 @@ export function present(
     (id) => !(control.verifiedIds ?? []).includes(id),
   );
   const notice =
+    !state.newer?.length &&
     found.length &&
     state.changes?.at != null &&
     now - state.changes.at < 7 * 86400000

@@ -7,6 +7,9 @@
 // where `need` is the lowest tier (quick|everyday|hard|critical|best) that would
 // answer the prompt well and `importance` is 1-5. Real prompts stay on your own
 // machine; `tests/fixtures/replay-prompts.example.json` shows the shape.
+// `--lock` keeps the chat on its model, as `/apex main lock` does. `--models a,b`
+// tries models as if they were confirmed. `--effort-rewrites` charges a cache
+// rewrite for effort changes, as Claude Code did before Opus 5.5.
 // `--core` points at another copy's `plugins/apex/core` to compare two versions.
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -47,6 +50,8 @@ export function replayRun({
   mode,
   start,
   readings = null,
+  lock = false,
+  effortRewrites = false,
 }) {
   const control = {
     ...core.initialControl(),
@@ -105,6 +110,7 @@ export function replayRun({
         lastModel,
         lastEffort,
         stepsOnModel,
+        lockModel: lock,
       });
       const pick = byKey.get(keyOf(d.pair)) ?? startRec;
       if (lastModel === d.pair.model) stepsOnModel++;
@@ -114,9 +120,10 @@ export function replayRun({
       // A different model stores the conversation again; the same model reads its cache.
       const switched = pick.runtimeId !== cacheModel;
       const effortChanged = pick.effort !== cacheEffort;
-      // Host effort transport is not verified. Price the conservative rewrite
-      // for BOTH versions when comparing policies with this same evaluator.
-      const cacheRewritten = switched || effortChanged;
+      // From Opus 5.5 and Sonnet 5.5 on, Claude Code keeps the cache when only the
+      // effort changes; `effortRewrites` prices the older, dearer behaviour. Two
+      // versions compared in one run are always priced the same way.
+      const cacheRewritten = switched || (effortRewrites && effortChanged);
       const prices = pick.evidence.prices ?? {};
       const contextUsd =
         (inputTokens *
@@ -185,6 +192,8 @@ export function summarise(rows) {
 
 export async function replay({
   readings = null,
+  lock = false,
+  effortRewrites = false,
   prompts,
   store,
   coreDir,
@@ -214,6 +223,8 @@ export async function replay({
             mode,
             start,
             readings,
+            lock,
+            effortRewrites,
           }),
         ),
       });
@@ -262,14 +273,22 @@ if (
   const store = JSON.parse(await readFile(storeFile, "utf8"));
   const starts = arg(
     "starts",
-    "claude-opus-5-5|max,claude-opus-5-5|high,claude-sonnet-5-5|medium",
+    "claude-opus-5-6|max,claude-opus-5-6|high,claude-sonnet-5-6|medium",
   )
     .split(",")
     .map((s) => {
       const [model, effort] = s.split("|");
       return { model, ...(effort && effort !== "default" ? { effort } : {}) };
     });
+  // --models: try models as if they were confirmed, without touching the store.
+  const extra = arg("models");
+  if (extra)
+    store.control.verifiedIds = [
+      ...new Set([...(store.control.verifiedIds ?? []), ...extra.split(",")]),
+    ];
   const results = await replay({
+    lock: process.argv.includes("--lock"),
+    effortRewrites: process.argv.includes("--effort-rewrites"),
     prompts,
     store,
     coreDir: path.resolve(arg("core", path.join(here, "../plugins/apex/core"))),

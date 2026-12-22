@@ -16,13 +16,15 @@ import { raiseTier } from "./learning.mjs";
 // cost. Every number comes from the benchmark refresh, so new data changes picks.
 //
 // waitS is compared with the benchmark's median end-to-end seconds: a relative speed
-// limit, not a promise about your prompt.
+// limit, not a promise about your prompt. AA stopped publishing that median for
+// current models, so `taskS` is the same limit on its time per benchmark task (whole
+// agentic tasks, so minutes). The two scales are never mixed in one comparison.
 export const TIERS = Object.freeze({
-  quick: { share: 0.4, wtp: 0.03, waitS: 30 },
-  everyday: { share: 0.6, wtp: 0.15, waitS: 60 },
-  hard: { share: 0.8, wtp: 0.4, waitS: 150 },
-  critical: { share: 0.9, wtp: 1.2, waitS: 300 },
-  best: { share: 1, wtp: Infinity, waitS: Infinity },
+  quick: { share: 0.4, wtp: 0.03, waitS: 30, taskS: 300 },
+  everyday: { share: 0.6, wtp: 0.15, waitS: 60, taskS: 450 },
+  hard: { share: 0.8, wtp: 0.4, waitS: 150, taskS: 700 },
+  critical: { share: 0.9, wtp: 1.2, waitS: 300, taskS: 1200 },
+  best: { share: 1, wtp: Infinity, waitS: Infinity, taskS: Infinity },
 });
 // Three modes, all on one rule: drop pairs under the task's floor or over its wait
 // limit, then take the most score for the usage (score - cost/wtp). They differ only
@@ -122,7 +124,7 @@ export function selectPair(
   candidates,
   mode,
   currentKey,
-  { tier = "everyday" } = {},
+  { tier = "everyday", waitBasis = "latency" } = {},
 ) {
   mode = modeName(mode);
   if (!mode) throw new Error("Invalid mode");
@@ -159,7 +161,9 @@ export function selectPair(
   const waitMs =
     spec.objective === "score"
       ? Infinity
-      : t.waitS * 1000 * (spec.waitScale ?? 1);
+      : (waitBasis === "task_time" ? t.taskS : t.waitS) *
+        1000 *
+        (spec.waitScale ?? 1);
   // The strongest pair always qualifies, so this is never empty.
   const floor = best > 0 ? share * best : best;
   const good = priced.filter((p) => p.rawScore >= floor);
@@ -218,6 +222,7 @@ export function selectPair(
       best,
       wtp,
       waitS: waitMs / 1000,
+      waitBasis,
       relaxed,
       costCapUsd,
     },
