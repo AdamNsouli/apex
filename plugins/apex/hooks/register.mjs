@@ -95,6 +95,7 @@ import {
   catalogueFromPages,
   newerModels,
   newestModels,
+  withShipped,
 } from "../core/catalogue.mjs";
 import { pageUrl, parseReleasePage, joinPages } from "../core/aa-pages.mjs";
 import { TASK_SCORES } from "../core/task-scores.mjs";
@@ -1069,6 +1070,7 @@ export function register(on, config = {}) {
     }
     // A first start has the benchmark copy shipped with APEX until the first refresh.
     if (!aa) aa = catalogueFromPages(pages ?? TASK_SCORES);
+    else aa = withShipped(aa);
     rebuild();
     hostVersion = (await $.session.version()).version;
     const settings = await $.settings.read();
@@ -1907,7 +1909,7 @@ export function register(on, config = {}) {
   });
   on("session.measure", async ($, e, next) => {
     hostUsage = await $.session.usage();
-    contextTokens = hostUsage.context?.tokens ?? null;
+    contextTokens = hostUsage?.context?.tokens ?? null;
     draw($);
     return next(e);
   });
@@ -1917,7 +1919,7 @@ export function register(on, config = {}) {
     now = await $.clock.now();
     if (!e.agentId) {
       hostUsage = await $.session.usage();
-      contextTokens = hostUsage.context?.tokens ?? null;
+      contextTokens = hostUsage?.context?.tokens ?? null;
       if (!overhead) await refreshOverhead($);
     }
     if (!e.agentId && e.index === 0 && readerPending) {

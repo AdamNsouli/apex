@@ -60,6 +60,18 @@ export function snapshotFor(version, stored = null, shipped = TASK_SCORES) {
     ) ?? null
   );
 }
+// Benchmarks saved by an earlier version, with the models that came out since added
+// from the copy shipped with this one. Saved rows win, and another index version is
+// never mixed in.
+export function withShipped(aa, shipped = catalogueFromPages(TASK_SCORES)) {
+  if (!Array.isArray(aa?.models) || !Array.isArray(shipped?.models)) return aa;
+  const version = (rows) =>
+    rows.find((m) => m.benchmarkVersion)?.benchmarkVersion;
+  if (String(version(aa.models)) !== String(version(shipped.models))) return aa;
+  const have = new Set(aa.models.map((m) => m.slug));
+  const missing = shipped.models.filter((m) => !have.has(m.slug));
+  return missing.length ? { ...aa, models: [...aa.models, ...missing] } : aa;
+}
 // Fills what the API left empty (per-task scores, time per task) from the snapshot.
 export function withTaskScores(a, snapshot = TASK_SCORES, fields = undefined) {
   if (!a?.scores || !snapshot?.version) return a;

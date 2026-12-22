@@ -9,6 +9,7 @@ import {
   catalogueFromPages,
   joinCatalogue,
   newerModels,
+  withShipped,
 } from "../plugins/apex/core/catalogue.mjs";
 import {
   route,
@@ -224,4 +225,26 @@ test("a page that never closes its objects is given up on quickly", () => {
     null,
   );
   assert.ok(Date.now() - started < 1500);
+});
+
+test("saved benchmarks gain newer models from the shipped copy, same index version only", () => {
+  const row = (slug, benchmarkVersion, general) => ({
+    slug,
+    benchmarkVersion,
+    scores: { general },
+  });
+  const shipped = { models: [row("a", "5.1", 1), row("b", "5.1", 2)] };
+  const saved = { fetchedAt: 9, models: [row("a", "5.1", 7)] };
+  const joined = withShipped(saved, shipped);
+  assert.deepEqual(
+    joined.models.map((m) => [m.slug, m.scores.general]),
+    [
+      ["a", 7],
+      ["b", 2],
+    ],
+  );
+  assert.equal(joined.fetchedAt, 9);
+  const older = { models: [row("a", "5", 7)] };
+  assert.equal(withShipped(older, shipped), older);
+  assert.equal(withShipped(null, shipped), null);
 });
