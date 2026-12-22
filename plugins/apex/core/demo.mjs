@@ -58,6 +58,7 @@ export function demoData(now, sequence) {
     return {
       id: "demo:" + (i + 1),
       demo: true,
+      mode: "balanced",
       sequence: sequence(),
       timestamp: at,
       startedAt: at,

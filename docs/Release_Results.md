@@ -1,4 +1,6 @@
-# Release results — APEX 0.3.0-beta.1
+# Release results — APEX 0.3.0-beta.1 (historical)
+
+Kept as the record of the first public release. For the current one see [Verification_And_Limits.md](./Verification_And_Limits.md).
 
 7 October 2026. Public repository: [AdamNsouli/apex](https://github.com/AdamNsouli/apex). Based on the preserved `v0.2.0-beta.1` tag in a separate checkout.
 

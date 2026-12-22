@@ -230,7 +230,7 @@ test("main request routes through the actual host hook chain; stream retained", 
     await inspector.find({ type: "Text", text: "Answered by" }),
   ).toBeDefined();
   expect(
-    await inspector.find({ type: "Text", text: "Claude does not report it" }),
+    await inspector.find({ type: "Text", text: "Your setting" }),
   ).toBeDefined();
   await inspector.press({ key: "settings" });
   await inspector.press({ key: "evidence" });
@@ -435,7 +435,7 @@ test("manual model command suspends auto routing until explicitly resumed", asyn
   });
   expect(await ui.find({ type: "Text", text: /Paused/ })).toBeDefined();
   await $.command.run({ command: "apex", args: "auto" });
-  expect(await ui.find({ type: "Text", text: /Watching only/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: "Finish setup" })).toBeDefined();
   await ui.unmount();
 });
 test("effort variants of a confirmed model join by themselves; map-efforts still confirms them as your own", async ($, on) => {

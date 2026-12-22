@@ -31,9 +31,14 @@ test("the saving compares every step with your own setting and is silent without
   assert.equal(all.requests, 8);
   assert.match(
     all.text,
-    /^About \d+% cheaper than Opus 5\.6 High on every step$/,
+    /^About \d+% cheaper than always using Opus 5\.6 High$/,
   );
   assert.ok(all.ratio > 0 && all.ratio < 1);
+  // Costs known for one request only: it says so instead of speaking for all.
+  const one = state.events.map((e, i) =>
+    i ? { ...e, decisionSnapshot: null } : e,
+  );
+  assert.match(chatSaving(state, one).text, /, on 1 of 8$/);
   const bare = state.events.map((e) => ({
     ...e,
     decisionSnapshot: null,
@@ -46,8 +51,35 @@ test("one pick is compared in plain words", () => {
   const state = previewState();
   assert.match(
     comparison(state, state.events.at(-1)),
-    /% cheaper, \d+ points? weaker in tests than your Opus 5\.6 High/,
+    /% cheaper than your Opus 5\.6 High, \d+ points? weaker in tests/,
   );
+});
+test("every blocker offers something that fixes it", () => {
+  const at = Date.now();
+  const api = {
+    ...previewState(at).control,
+    backend: "api",
+    creditsConsent: false,
+  };
+  const cases = {
+    resume: {
+      control: { ...previewState(at).control, routing: "manual_hold" },
+    },
+    refresh: { evidenceFetchedAt: at - 9 * 86400000, nextRefreshAt: at - 1 },
+    plan: { control: { ...previewState(at).control, backend: "unknown" } },
+    budget: { control: api },
+    match: { catalogue: [] },
+  };
+  for (const [fix, extra] of Object.entries(cases)) {
+    const state = previewState(at, { demo: false, ...extra });
+    const keys = nodes(
+      pane(table(), { bodyColumns: 56 }, state, actions, "desktop"),
+    ).map((n) => n.props?.key);
+    assert.ok(
+      keys.includes({ resume: "auto", refresh: "refresh" }[fix] ?? "fix"),
+      fix,
+    );
+  }
 });
 test("agents are listed with what they do, on what, and why", () => {
   const rows = agentRows(previewState());

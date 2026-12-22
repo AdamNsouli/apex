@@ -1,4 +1,4 @@
-# Asset inventory — 0.3.0-beta.1
+# Asset inventory 
 
 APEX's step mark is original vector geometry. It appears as the product mark, favicon and SVG symbol. Its route motif corresponds to real pair changes in history. No AI-generated raster buttons or runtime sprites are needed; nodes and interactions are vector/CSS/native primitives.
 

@@ -1,6 +1,6 @@
 import { duration, verdict } from "./receipt.mjs";
 import { migrateMode } from "./scoring.mjs";
-export const VERSION = "0.27.0-beta.1";
+export const VERSION = "1.0.0";
 export const MODES = {
   save: {
     label: "Save",
@@ -116,12 +116,15 @@ export function tookText(ms) {
 }
 const positive = (n) => typeof n === "number" && Number.isFinite(n) && n > 0;
 // "74% cheaper", "1.6 times the cost" or "" when there is nothing to say.
-function costWords(ratio) {
-  if (ratio <= 0.97) return Math.round((1 - ratio) * 100) + "% cheaper";
+// "35% cheaper than X", "2.3 times the cost of X", "about the same cost as X".
+function costAgainst(ratio, what) {
+  if (ratio <= 0.97)
+    return Math.round((1 - ratio) * 100) + "% cheaper than " + what;
   if (ratio >= 1.95)
-    return ratio.toFixed(1).replace(/\.0$/, "") + " times the cost";
-  if (ratio >= 1.03) return Math.round((ratio - 1) * 100) + "% dearer";
-  return "";
+    return ratio.toFixed(1).replace(/\.0$/, "") + " times the cost of " + what;
+  if (ratio >= 1.03)
+    return Math.round((ratio - 1) * 100) + "% dearer than " + what;
+  return "about the same cost as " + what;
 }
 const plainPair = (state, p) =>
   modelName(state, p.model).replace(/^Claude /, "") +
@@ -139,23 +142,26 @@ export function comparison(state, e) {
     base = e.decisionSnapshot?.baseline;
   const cost =
     positive(sel?.benchmarkCostPerTask) && positive(base?.benchmarkCostPerTask)
-      ? costWords(sel.benchmarkCostPerTask / base.benchmarkCostPerTask)
+      ? costAgainst(
+          sel.benchmarkCostPerTask / base.benchmarkCostPerTask,
+          "your " + yours,
+        )
       : "";
   const gap =
     positive(sel?.taskScore) && positive(base?.taskScore)
       ? Math.round(sel.taskScore - base.taskScore)
       : null;
+  const points = Math.abs(gap) + (Math.abs(gap) === 1 ? " point " : " points ");
   const score =
     gap === null
       ? ""
       : gap === 0
         ? "same test score"
-        : Math.abs(gap) +
-          (Math.abs(gap) === 1 ? " point " : " points ") +
-          (gap > 0 ? "stronger" : "weaker") +
-          " in tests";
-  const said = [cost, score].filter(Boolean).join(", ");
-  return said ? said + " than your " + yours : "Instead of your " + yours;
+        : points + (gap > 0 ? "stronger" : "weaker") + " in tests";
+  if (cost) return cost + (score ? ", " + score : "");
+  return score
+    ? score + (gap === 0 ? " as your " : " than your ") + yours
+    : "Instead of your " + yours;
 }
 /**
  * What this chat's picks cost against your own setting on every step, by public
@@ -187,14 +193,19 @@ export function chatSaving(state, events) {
   );
   const against =
     settings.size === 1 && [...settings][0]
-      ? [...settings][0] + " on every step"
+      ? "always using " + [...settings][0]
       : "your own settings";
-  const words = ratio === null ? "" : costWords(ratio);
+  // Said only for the requests whose costs are known, and it says how many.
+  const words = ratio === null ? "" : costAgainst(ratio, against);
   return {
     requests: list.length,
+    known,
     changed,
     ratio,
-    text: words ? "About " + words + " than " + against : "",
+    text: words
+      ? (words.startsWith("about") ? "A" + words.slice(1) : "About " + words) +
+        (known < list.length ? ", on " + known + " of " + list.length : "")
+      : "",
   };
 }
 const AGENT_NAMES = {
@@ -241,13 +252,7 @@ export function agentRows(state) {
         ]
           .filter(Boolean)
           .join(" · "),
-        why:
-          a.asked && a.type !== a.asked && String(a.type).startsWith("apex:")
-            ? why +
-              " · was a " +
-              (AGENT_NAMES[a.asked] ?? a.asked).toLowerCase() +
-              " agent"
-            : why,
+        why,
       };
     });
 }
@@ -394,7 +399,9 @@ export function present(
   const age = fetchedAt == null ? null : Math.max(0, now - fetchedAt);
   let status = "Routing",
     tone = "ready",
-    blocker = null;
+    blocker = null,
+    // What answers the blocker: resume, refresh, plan, match or budget.
+    fix = null;
   if (state.connected === false) {
     status = "Disconnected";
     tone = "error";
@@ -405,22 +412,24 @@ export function present(
   } else if (state.pins || control.routing !== "auto") {
     status = "Paused";
     tone = "attention";
-    blocker =
-      "Your /model or /effort choice is in control. /apex auto resumes routing.";
+    fix = "resume";
+    blocker = "Your own model and effort are in control.";
   } else if (age === null || age > 7 * 86400000) {
     status = "Watching only";
     tone = "attention";
+    fix = "refresh";
     blocker =
       age === null
-        ? "Connect benchmark data in Setup to start routing."
-        : "Benchmark data expired. Refresh it to start routing again.";
+        ? "APEX has no benchmarks yet, so it cannot compare models."
+        : "The benchmarks are over a week old, so APEX stopped using them.";
   } else if (
     !["api", "subscription"].includes(control.backend) ||
     (!control.verifiedIds?.length && !state.catalogue?.some((m) => m.routable))
   ) {
     status = "Watching only";
     tone = "attention";
-    blocker = "Confirm your plan and the models it includes in Setup.";
+    fix = "plan";
+    blocker = "Say how you pay for Claude and APEX can start.";
   } else if (
     all.findLast((e) => e.kind !== "tool" && !e.agentId)?.reason ===
     "baseline_evidence_unknown"
@@ -428,6 +437,7 @@ export function present(
     // Never idle in silence: say which model has nothing to be judged on.
     status = "Watching only";
     tone = "attention";
+    fix = "refresh";
     blocker =
       "No benchmarks yet for " +
       modelName(
@@ -438,14 +448,17 @@ export function present(
   } else if (!state.catalogue?.some((m) => m.routable)) {
     status = "Watching only";
     tone = "attention";
-    blocker = "Match each model and effort to its benchmark in Setup.";
+    fix = "match";
+    blocker = "APEX could not match your models to their benchmarks.";
   } else if (control.backend === "api" && !control.creditsConsent) {
     status = "Watching only";
     tone = "attention";
-    blocker = "Allow APEX API routing within an estimate budget.";
+    fix = "budget";
+    blocker = "On API billing APEX waits until you set a dollar limit.";
   } else if (age > 72 * 3600000) {
     status = "Old benchmarks";
     tone = "attention";
+    fix = "refresh";
     blocker =
       "Benchmarks are over 3 days old, so APEX will not pick weaker models until they refresh.";
   }
@@ -453,9 +466,9 @@ export function present(
     (control.modeRevision ?? 0) > (control.modeConsumedRevision ?? 0);
   const mode = modeSpec(control.mode);
   const pendingText = control.qualityOnce
-    ? "Max Power once saved · next main request"
+    ? "Max Power is set for your next message"
     : pending
-      ? mode.label + " saved · next main request"
+      ? mode.label + " starts with your next message"
       : null;
   const known = requests.filter(
     (e) => typeof e.observedUsd === "number" && Number.isFinite(e.observedUsd),
@@ -493,6 +506,7 @@ export function present(
     status,
     tone,
     blocker,
+    fix,
     notice,
     pending,
     pendingText,

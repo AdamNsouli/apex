@@ -7,9 +7,9 @@
     {
       "name": "apex",
       "source": "./plugins/apex",
-      "description": "Native model/effort router and live routing console",
-      "version": "0.27.0-beta.1"
+      "description": "Picks the right Claude model and effort for every request and subagent, and shows you why",
+      "version": "1.0.0"
     }
   ],
-  "description": "APEX native Claude Code routing mods"
+  "description": "APEX, a mod for Claude Code"
 }
