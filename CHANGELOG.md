@@ -9,9 +9,11 @@ New: the subagent judge. It decides when an agent is worth sending, what type it
 - **When to send one:** a short standing guide in the main chat's instructions, and a reminder with your prompt when a long chat keeps searching by itself.
 - **Removed:** the hint in the middle of a task. Over 14 days it was sent 232 times and followed 18 times. Hints that came with the prompt were followed 7 times out of 10.
 - **Effort for agents with their own model:** the model stays; an effort it only inherited is now chosen for its task.
+- **An older version never replaces a newer one:** once Opus 5.6 can be used, Opus 5.5 is out of the running, unless it is the model you chose. An agent asked for on "Opus" is left alone; 0.24 moved it to Opus 5.5 when the main chat was on Opus 5.6 too.
+- **Your choice wins:** with a pinned model, a hold or old benchmarks, no agent is moved to a light type.
 - `/apex agents off` removes all of this.
 
-Measured on 169 real agent tasks from the last 30 days, labelled by a separate model before the judge was written; rules were tuned on one half. On the other half: kind of work right 83%, strength right 74% and never two levels too low (word rules alone 56%), 26 of 26 moved agents of the right kind, one missing a tool it had used (open-ended builds are no longer moved because of it).
+Measured on 169 real agent tasks from the last 30 days, labelled by a separate model before the judge was written; rules were tuned on one half. On the other half: kind of work right 83%, strength right 74% and never two levels too low (word rules alone 56%), 22 of 22 moved agents of the right kind, none missing a tool it had used.
 
 Not measured: the live starting size of the new types, and how often the main chat follows the guide.
 

@@ -144,7 +144,7 @@ const HIGH_STAKES =
 const SPECIFIED = [
   /\b(?:acceptance|done when|must pass|definition of done|run (?:the )?(?:tests?|checks?|npm|node)|verify (?:by|with|that))\b/i,
   /\b(?:do not touch|don'?t touch|only (?:touch|edit|change)|leave .{3,60} (?:alone|unchanged)|keep .{3,60} (?:unchanged|as is))\b/i,
-  /(?:^|\n)\s*(?:\d+[.)]|[-*])\s+\S.*(?:\n\s*(?:\d+[.)]|[-*])\s+\S.*){2,}/,
+  /(?:^|\n)[ \t]*(?:\d+[.)]|[-*])[ \t]+\S.*(?:\n[ \t]*(?:\d+[.)]|[-*])[ \t]+\S.*){2,}/,
 ];
 
 const firstRole = (text) => {
@@ -158,7 +158,7 @@ const firstRole = (text) => {
 
 /**
  * Judge one agent by its own task.
- * → { role, sure, tier, task, specified, stakes, needs, local }
+ * → { role, sure, tier, task, specified, stakes, needs, local, online }
  * `sure` is false when only the longer prompt, or nothing, named the work.
  */
 export function judgeAgent({ description = "", prompt = "", type = "" } = {}) {
@@ -196,7 +196,9 @@ export function judgeAgent({ description = "", prompt = "", type = "" } = {}) {
     sure = true;
   }
   const specified = SPECIFIED.filter((re) => re.test(body)).length >= 2;
-  const stakes = HIGH_STAKES.test(label);
+  // A review's label often only names the pull request; its first lines say what of.
+  const stakes =
+    HIGH_STAKES.test(label) || (role === "review" && HIGH_STAKES.test(lead));
   const tier =
     stakes && ["review", "build"].includes(role)
       ? "critical"
@@ -220,7 +222,8 @@ export function judgeAgent({ description = "", prompt = "", type = "" } = {}) {
   const needs = EXTRA_TOOLS.filter(
     ([, re]) => re.test(body) || re.test(label),
   ).map(([name]) => name);
-  return { role, sure, tier, task, specified, stakes, needs, local };
+  const online = web || LINK.test(body);
+  return { role, sure, tier, task, specified, stakes, needs, local, online };
 }
 
 // Types whose work a lean type can take over: the two general ones and the built-in
@@ -240,6 +243,8 @@ export function leanType(judged, { type, description = "", available }) {
     return null;
   const target = typeForRole(judged.role);
   if (!target || !available?.has?.(target.name)) return null;
+  // A scout cannot open a web page.
+  if (judged.role === "scout" && judged.online) return null;
   // An open-ended build tends to reach for skills and agents of its own.
   if (judged.role === "build" && !judged.specified) return null;
   if (

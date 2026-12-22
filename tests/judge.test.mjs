@@ -8,7 +8,12 @@ import {
   leanType,
   wantsScout,
 } from "../plugins/apex/core/judge.mjs";
-import { agentPlan, initialControl } from "../plugins/apex/core/router.mjs";
+import {
+  agentPlan,
+  inheritsEffort,
+  initialControl,
+  route,
+} from "../plugins/apex/core/router.mjs";
 import { tierFor } from "../plugins/apex/core/scoring.mjs";
 
 const all = new Set(AGENT_TYPES.map((t) => t.name));
@@ -148,4 +153,94 @@ test("every light type is named in the guide and none can start agents", () => {
     const tools = AGENT_TYPES.find((t) => t.name === name).tools;
     assert.ok(!tools.includes("Edit") && !tools.includes("Write"));
   }
+});
+
+// An agent on Opus 5.6 was once sent to Opus 5.5 because only 5.5 was confirmed.
+test("an older version never replaces a newer one that can be used", () => {
+  const row = (runtimeId, effort, score, cost) => ({
+    runtimeId,
+    effort,
+    routable: true,
+    context: 200000,
+    outputCap: 1000,
+    capabilities: {},
+    thinking: {},
+    evidence: {
+      benchmarkVersion: "v",
+      scores: { general: score },
+      prices: { input: 1, output: 2 },
+      benchmarkCostPerTask: cost,
+      latencyMs: 1000,
+    },
+  });
+  // The older one is made far cheaper and stronger, so only the rule can stop it.
+  const models = [
+    row("claude-opus-5-5", "high", 90, 0.01),
+    row("claude-opus-5-6", "high", 60, 2),
+    row("claude-opus-5-6", "low", 55, 1),
+  ];
+  const go = (from) =>
+    route({
+      models,
+      fetchedAt: 1000,
+      now: 2000,
+      inputTokens: 0,
+      original: { model: from, effort: "high" },
+      control: {
+        ...initialControl(),
+        backend: "subscription",
+        verifiedIds: ["claude-opus-5-5"],
+      },
+      intent: {
+        task: "general",
+        risk: "normal",
+        difficulty: "standard",
+        failures: 0,
+      },
+    });
+  for (const from of ["claude-opus-5-6", "claude-haiku-5-5"])
+    assert.equal(go(from).pair.model, "claude-opus-5-6", from);
+  // The model you chose yourself stays allowed.
+  assert.equal(go("claude-opus-5-5").pair.model, "claude-opus-5-5");
+});
+
+test("an agent that needs a web page is never made a scout", () => {
+  for (const [description, prompt, type] of [
+    [
+      "Look up Stripe idempotency rules",
+      "Search the web for Stripe's official documentation.",
+      "Explore",
+    ],
+    [
+      "Look up idempotency rules",
+      "Read https://stripe.com/blog/idempotency and report.",
+      "Explore",
+    ],
+    [
+      "Find where pay.ts calls Stripe",
+      "Look in ~/app/src/pay.ts and fetch https://stripe.com/blog/idempotency",
+      "general-purpose",
+    ],
+  ])
+    assert.notEqual(lean(description, prompt, type), "apex:scout", description);
+});
+test("a review of access rules is high stakes even when its label is only a number", () => {
+  const j = judgeAgent({
+    description: "Review PR 412",
+    prompt: "It rewrites the RLS policies and the payments table checks.",
+  });
+  assert.equal(j.stakes, true);
+  assert.notEqual(
+    judgedIntent(j, { save: true, reading: { tier: "quick" } }).readerTier,
+    "quick",
+  );
+});
+test("only built-in agents are taken to run at the chat's effort", () => {
+  assert.equal(inheritsEffort("general-purpose"), true);
+  assert.equal(inheritsEffort("my-reviewer"), false);
+});
+test("a very long blank prompt is judged at once", () => {
+  const t = performance.now();
+  judgeAgent({ description: "x", prompt: "\n".repeat(12000) });
+  assert.ok(performance.now() - t < 200);
 });

@@ -8,6 +8,7 @@ import {
   Ledger,
   captureDispatch,
   agentPlan,
+  inheritsEffort,
   forecastCost,
   wantsUltracode,
   wantsFanOut,
@@ -665,6 +666,13 @@ async function trimBash($, e, result) {
     return null;
   }
 }
+// Whether APEX is choosing models at all in this chat.
+const routingLive = () =>
+  control.routing === "auto" &&
+  !pins &&
+  ["api", "subscription"].includes(control.backend) &&
+  Boolean(aa?.fetchedAt) &&
+  now - aa.fetchedAt <= 7 * 86400000;
 // APEX's own light agent types. An engine or a policy that refuses one leaves the
 // built-in types as they were.
 async function registerAgents($) {
@@ -1278,7 +1286,8 @@ export function register(on, config = {}) {
   on("prompt.compose", async ($, e, next) => {
     const r = await next(e);
     if (
-      (control.agents ?? "auto") !== "auto" ||
+      // The registered types, not the shared setting: another chat turning agents
+      // off must not rewrite this chat's cached instructions.
       !leanTypes.size ||
       !e.tools?.includes?.("Agent") ||
       e.traits?.includes?.("teammate")
@@ -1308,13 +1317,16 @@ export function register(on, config = {}) {
       prompt: e.prompt,
       type: e.subagentType,
     });
-    const lean = e.workflow
-      ? null
-      : leanType(verdict, {
-          type: e.subagentType,
-          description: e.description,
-          available: leanTypes,
-        });
+    // The light types name a model of their own, so they only stand in while APEX is
+    // choosing models at all: never over your /model choice or a hold.
+    const lean =
+      e.workflow || !routingLive()
+        ? null
+        : leanType(verdict, {
+            type: e.subagentType,
+            description: e.description,
+            available: leanTypes,
+          });
     const pending =
       verdict.sure &&
       !e.workflow &&
@@ -1331,7 +1343,8 @@ export function register(on, config = {}) {
     if (started.agentId) {
       judgedAgents.set(started.agentId, {
         id: started.agentId,
-        at: await $.clock.now(),
+        // No wait here: the agent's first step may already be on its way.
+        at: now,
         description: String(e.description ?? "").slice(0, 80),
         asked: e.subagentType,
         type,
@@ -2025,7 +2038,9 @@ export function register(on, config = {}) {
       plan = null;
     if (e.agentId) {
       agent = agentRoutes.get(e.agentId);
-      if (!agent) {
+      // A first step can run before its spawn is recorded; take the judgement then.
+      const late = agent && !agent.judged && judgedAgents.has(e.agentId);
+      if (!agent || late) {
         const judged = judgedAgents.get(e.agentId) ?? null;
         let type = judged?.type ?? "unknown",
           description = judged?.description ?? "";
@@ -2042,15 +2057,22 @@ export function register(on, config = {}) {
           judged.reading = read?.reading ?? null;
         }
         agent = {
-          judged,
-          reading: read?.reading ?? null,
-          type,
-          description,
           failures: 0,
           lastModel: null,
           lastEffort: undefined,
-          steps: 2,
           tokens: 0,
+          ...agent,
+          steps: 2,
+          judged,
+          // A resumed agent of APEX's own is judged by its type and description.
+          verdict:
+            judged?.verdict ??
+            (!judged && isApexType(type)
+              ? judgeAgent({ description, type })
+              : null),
+          reading: read?.reading ?? null,
+          type,
+          description,
         };
         agentRoutes.set(e.agentId, agent);
         if (agentRoutes.size > 200)
@@ -2063,10 +2085,13 @@ export function register(on, config = {}) {
         agentModel: e.model,
         mainModel: mainNativeModel,
         mainIntent: intent,
-        judged: agent.judged?.verdict ?? null,
+        judged: agent.verdict,
         reading: agent.reading,
         modelGiven: agent.judged?.modelGiven ?? false,
-        effortInherited: agent.judged !== null && e.effort === mainNativeEffort,
+        effortInherited:
+          agent.judged !== null &&
+          inheritsEffort(agent.judged.asked) &&
+          e.effort === mainNativeEffort,
       });
       if (plan.route && agent.failures > 0)
         plan = {

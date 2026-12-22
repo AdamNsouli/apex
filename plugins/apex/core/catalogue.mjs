@@ -258,6 +258,17 @@ const lineVersion = (id) => {
     ? { line: m[1], version: Number(m[2]) * 100 + Number(m[3] ?? 0) }
     : null;
 };
+// Entries whose line has a newer version in the same list are dropped (Opus 5.5 once
+// Opus 5.6 can be used), except the models named in `keep`.
+export function withoutSuperseded(list, idOf, keep = []) {
+  const top = new Map();
+  for (const v of list.map((x) => lineVersion(idOf(x))).filter(Boolean))
+    top.set(v.line, Math.max(top.get(v.line) ?? 0, v.version));
+  return list.filter((x) => {
+    const v = lineVersion(idOf(x));
+    return !v || v.version === top.get(v.line) || keep.includes(idOf(x));
+  });
+}
 export function newerModels(runtime, verifiedIds = []) {
   const top = new Map();
   for (const v of verifiedIds.map(lineVersion).filter(Boolean))

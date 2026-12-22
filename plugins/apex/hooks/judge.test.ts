@@ -5,7 +5,11 @@ import { test, expect, mock } from "claude-code/testing";
 const NOW = 2000000000000;
 const FIND =
   "Look in ~/work/app/src/ for the import parser. Report paths with line numbers.";
-function harness($, on, { denied = [] as string[], answer = "" } = {}) {
+function harness(
+  $,
+  on,
+  { denied = [] as string[], answer = "", early = false, model = "" } = {},
+) {
   const ids = ["fixture-cheap", "fixture-strong"];
   const row = (id, score, cost) => ({
     id: id + "-high",
@@ -58,7 +62,7 @@ function harness($, on, { denied = [] as string[], answer = "" } = {}) {
   const clock = mock.clock(on, { now: NOW });
   mock.env(on, {});
   on("session.version", () => ({ value: { version: "2.1.354" } }));
-  on("settings.read", () => ({ value: {} }));
+  on("settings.read", () => ({ value: model ? { model } : {} }));
   on("session.authorize", () => ({ value: null }));
   on("command.register", () => ({ value: {} }));
   on("session.start", (_$, e) => ({ cwd: e.cwd }));
@@ -75,8 +79,10 @@ function harness($, on, { denied = [] as string[], answer = "" } = {}) {
     return { value: { agent: "apex:" + e.name } } as any;
   });
   const spawned: any[] = [];
-  on("agent.spawn", (_$, e) => {
+  on("agent.spawn", async (_$, e) => {
     spawned.push(e);
+    // The first step can run before the spawn has answered.
+    if (early) await step("a" + spawned.length);
     if (denied.includes(e.subagentType)) return { deny: "not allowed" };
     return {
       model: e.model ?? "fixture-strong",
@@ -205,4 +211,39 @@ test("the main chat gets the guide, an agent without the Agent tool does not, an
   expect(await ids(["Read", "Agent"])).toEqual(["intro"]);
   await h.spawn();
   expect(h.spawned[0].subagentType).toBe("general-purpose");
+});
+test("a model you pinned is never replaced through a light type", async ($, on) => {
+  const h = harness($, on, { model: "fixture-strong" });
+  await h.start();
+  const r: any = await h.spawn();
+  expect(h.spawned[0].subagentType).toBe("general-purpose");
+  await h.step(r.agentId);
+  expect(h.sent.get(r.agentId).model).toBe("fixture-strong");
+});
+test("a first step that beats the spawn's answer does not lose the judgement", async ($, on) => {
+  const h = harness($, on, { early: true });
+  await h.start();
+  const r: any = await h.spawn();
+  await h.step(r.agentId);
+  expect(h.sent.get(r.agentId).model).toBe("fixture-cheap");
+});
+test("another chat turning agents off leaves this chat's instructions alone", async ($, on) => {
+  const h = harness($, on);
+  await h.start();
+  const compose = async () =>
+    (
+      await $.prompt.compose({
+        model: "fixture-strong",
+        promptModel: "fixture-strong",
+        surfaces: ["terminal"],
+        outputStyle: null,
+        traits: [],
+        tools: ["Agent"],
+      } as any)
+    ).sections.map((s) => s.id);
+  const before = await compose();
+  expect(before).toContain("apex:agents");
+  h.writes.control = { ...h.writes.control, revision: 9, agents: "off" };
+  await h.step();
+  expect(await compose()).toEqual(before);
 });

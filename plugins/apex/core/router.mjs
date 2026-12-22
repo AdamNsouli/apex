@@ -9,7 +9,7 @@ import {
   migrateMode,
 } from "./scoring.mjs";
 export { modeName, migrateMode };
-import { LEVELS, TASK_INDEX, finite } from "./catalogue.mjs";
+import { LEVELS, TASK_INDEX, finite, withoutSuperseded } from "./catalogue.mjs";
 export const initialControl = () => ({
   revision: 0,
   mode: "balanced",
@@ -215,6 +215,15 @@ export const QUICK_AGENTS = Object.freeze([
   "claude-code-guide",
   "statusline-setup",
 ]);
+// Built-in agents run at the chat's effort; any other type may set its own, and an
+// equal value then says nothing about where it came from.
+const INHERITS_EFFORT = new Set([
+  "general-purpose",
+  "Explore",
+  "Plan",
+  "claude",
+]);
+export const inheritsEffort = (type) => INHERITS_EFFORT.has(type);
 export function agentPlan({
   control,
   agentType,
@@ -630,11 +639,17 @@ export function route({
     intent.difficulty === "complex" ||
     intent.failures >= 2;
   const stale = now - fetchedAt > 72 * 3600000;
-  const compatible = routable.filter(
-    (m) =>
-      m.evidence.benchmarkVersion === baseline.evidence.benchmarkVersion &&
-      m.context >= inputTokens &&
-      thinkingMode(m) === thinkingMode(baseline),
+  // An older version never stands in for a newer one that can be used; only the
+  // model you started on, or the one holding the cache, stays in the running.
+  const compatible = withoutSuperseded(
+    routable.filter(
+      (m) =>
+        m.evidence.benchmarkVersion === baseline.evidence.benchmarkVersion &&
+        m.context >= inputTokens &&
+        thinkingMode(m) === thinkingMode(baseline),
+    ),
+    (m) => m.runtimeId,
+    [original.model, held],
   );
   const scored = (m, index) => finite(m.evidence?.scores?.[index]) !== null;
   // The task's own index is used only when every compared pair has it. Otherwise
