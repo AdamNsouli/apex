@@ -146,7 +146,8 @@ test("positive mapping labels get an ordinary worker budget without weakening re
   ])
     assert.equal(agentPlan(args(description)).intent, mainIntent, description);
   assert.equal(
-    agentPlan(args("map:context", { agentModel: "explicit-worker-model" })).route,
+    agentPlan(args("map:context", { agentModel: "explicit-worker-model" }))
+      .route,
     false,
   );
   assert.equal(
@@ -158,10 +159,12 @@ test("positive mapping labels get an ordinary worker budget without weakening re
   const specified = classifyIntent(SPECIFIED);
   for (const mode of ["save", "balanced"])
     for (const description of ["Security architecture reviewer", ""]) {
-      const plan = agentPlan(args(description, {
-        control: { ...initialControl(), mode },
-        mainIntent: specified,
-      }));
+      const plan = agentPlan(
+        args(description, {
+          control: { ...initialControl(), mode },
+          mainIntent: specified,
+        }),
+      );
       assert.notEqual(plan.intent.execution, "specified", description);
       assert.equal(tierFor(plan.intent), "critical", description);
       assert.equal(plan.intent.risk, "high", description);

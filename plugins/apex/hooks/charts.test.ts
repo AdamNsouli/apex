@@ -55,7 +55,7 @@ test("the rail shows usage gauges, the model mix and a column per request", asyn
       ).toBeDefined();
       // 8 demo requests: 3 Sonnet, 2 Haiku, 3 Opus.
       expect(
-        await ui.find({ type: "Text", text: "Sonnet 5.5 38% (3)" }),
+        await ui.find({ type: "Text", text: "Sonnet 5.6 38% (3)" }),
       ).toBeDefined();
       expect(
         await ui.find({ type: "Text", text: "Haiku 5.5 25% (2)" }),
@@ -100,7 +100,7 @@ test("the inspector compares the pick with your setting and charts the candidate
   expect(await ui.find({ type: "Text", text: /CANDIDATES/ })).toBeDefined();
   // The chosen pair (the last demo pick, Sonnet medium) is the marked bar.
   expect(
-    await ui.find({ type: "Text", text: /◆ Sonnet 5\.5 Medium/ }),
+    await ui.find({ type: "Text", text: /◆ Sonnet 5\.6 Medium/ }),
   ).toBeDefined();
   await ui.unmount();
 });

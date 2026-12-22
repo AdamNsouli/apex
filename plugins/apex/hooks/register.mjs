@@ -1,4 +1,4 @@
-import { dock, pane, contextRow } from "./interface.mjs";
+import { dock, pane, contextRow, newerRow } from "./interface.mjs";
 import {
   initialControl,
   applyControl,
@@ -32,6 +32,8 @@ import {
   addTool,
   stepHint,
   effortCacheModeFrom,
+  effortCacheModeFor,
+  cacheKept,
 } from "../core/steps.mjs";
 import {
   badSignal,
@@ -78,7 +80,11 @@ import {
   suggestMappings,
   withNamedEffort,
   describeRefresh,
+  catalogueFromPages,
+  newerModels,
 } from "../core/catalogue.mjs";
+import { pageUrl, parseReleasePage, joinPages } from "../core/aa-pages.mjs";
+import { TASK_SCORES } from "../core/task-scores.mjs";
 // Weekly report: the last summary drawn in the rail's report view.
 let reportSummary = null;
 // Strikes from bad answers, shared by every chat (core/learning.mjs), and the
@@ -88,7 +94,16 @@ let learning = emptyLearning(),
 // Effort step by step: the main chat's tools since the last step, and whether
 // Claude Code sends effort per message (read once at session start).
 let stepTools = emptyStep(),
-  effortCacheMode = "per_request";
+  effortCacheMode = "per_request",
+  lastMainUse = null;
+// The benchmark pages last read on this computer (core/aa-pages.mjs).
+let pages = null,
+  lastPages = 0,
+  pagesRetryAt = 0,
+  pagesAbsent = new Set(),
+  gatewayUrl = false,
+  pagesBusy = false;
+const PUBLIC_PAGES = "public pages";
 async function loadLearning($) {
   try {
     learning = (await $.store.get("learning")) ?? emptyLearning();
@@ -188,15 +203,94 @@ let nativeUi = {
   placement: null,
   notice: "",
   noticeError: false,
+  skipModels: [],
 };
 const rebuild = () => {
   models = joinCatalogue(
     runtime,
     aa?.models ?? [],
     control.mappings,
-    control.verifiedIds,
+    usableIds(),
+    pages,
   );
 };
+// The models you confirmed, plus the one this chat is already set to: you chose it,
+// so tuning its effort needs no second confirmation. It never lets APEX move a chat
+// onto a model you did not confirm or pick yourself.
+const usableIds = () => [
+  ...new Set([...control.verifiedIds, mainNativeModel].filter(Boolean)),
+];
+// Newer versions of confirmed models, unless "Not now" was pressed for them.
+const newer = () =>
+  newerModels(runtime, control.verifiedIds).filter(
+    (id) => !nativeUi.skipModels.includes(id),
+  );
+const isPublicPages = () => !aa || aa.tier === PUBLIC_PAGES;
+const saveCatalogue = ($) =>
+  $.store.set("catalogue", {
+    runtime,
+    aa,
+    pages,
+    lastRefresh,
+    lastAARefresh,
+    lastPages,
+    lastChange,
+  });
+// Reads the public page of each model APEX may use or propose, once a day, or an
+// hour after a model without a row first appears. A failed or changed page keeps
+// the rows already held.
+async function refreshPages($) {
+  const ids = [
+    ...new Set([...usableIds(), ...newerModels(runtime, control.verifiedIds)]),
+  ]
+    .filter((id) => /^claude-[a-z0-9-]+$/.test(id))
+    .slice(0, 8);
+  const held = pages ?? TASK_SCORES;
+  // A model without a page is asked for again with the next daily read, not hourly.
+  const missing = ids.some((id) => !held.models[id] && !pagesAbsent.has(id));
+  if (
+    pagesBusy ||
+    !ids.length ||
+    now < pagesRetryAt ||
+    (lastPages && now - lastPages < 86400000 && !missing)
+  )
+    return false;
+  pagesBusy = true;
+  pagesRetryAt = now + 3600000;
+  try {
+    const read = [];
+    for (const id of ids)
+      try {
+        const r = await $.http.fetch(pageUrl(id));
+        const page = r.ok ? parseReleasePage(r.text, id) : null;
+        read.push(page);
+        if (page?.models[id]) pagesAbsent.delete(id);
+        else pagesAbsent.add(id);
+      } catch {}
+    const next = joinPages(read, now);
+    if (!next) return false;
+    for (const row of Object.values(next.models)) row.at = now;
+    // A row whose page keeps failing is held for a week, then dropped: old figures
+    // must not pass for today's.
+    const kept =
+      pages && String(pages.version) === next.version
+        ? Object.fromEntries(
+            Object.entries(pages.models).filter(
+              ([, row]) => now - (row.at ?? pages.at ?? 0) < 7 * 86400000,
+            ),
+          )
+        : {};
+    pages = { ...next, models: { ...kept, ...next.models } };
+    lastPages = now;
+    // Without an API key, or once its copy is a day behind, the pages are the
+    // benchmark data.
+    if (isPublicPages() || now - (aa.fetchedAt ?? 0) > 2 * 86400000)
+      aa = catalogueFromPages(pages);
+    return true;
+  } finally {
+    pagesBusy = false;
+  }
+}
 // Ultracode can only be switched by its own command, and a command a plugin runs
 // waits until the session is idle. So a critical task is held, the switch is
 // turned on, the message is sent again as the person's own words, and the switch
@@ -256,6 +350,7 @@ const publicState = () => ({
   refreshBusy,
   events: ledger.events,
   runtime,
+  newer: newer(),
   catalogue: models,
   hostVersion,
   hostUsage: demo
@@ -365,12 +460,7 @@ async function sync($) {
         aa = body.aa;
         lastAARefresh = Math.max(lastAARefresh, body.aa.fetchedAt);
         rebuild();
-        await $.store.set("catalogue", {
-          runtime,
-          aa,
-          lastRefresh,
-          lastAARefresh,
-        });
+        await saveCatalogue($);
       }
       for (const c of body.controls ?? []) {
         try {
@@ -413,7 +503,6 @@ async function refresh($) {
     const key = await $.env.get("APEX_AA_API_KEY");
     const fetchAA =
       key && !descriptor && (!lastAARefresh || now - lastAARefresh >= 86400000);
-    if (!discover && !fetchAA) return;
     const auth = discover ? await $.session.authorize() : null;
     if (auth) {
       let all = [],
@@ -441,7 +530,8 @@ async function refresh($) {
     // login (a headless run, a gateway) there is nothing to find, so the wait stays
     // unstarted for a session that has one.
     if (discovered) lastRefresh = now;
-    if (!discovered && !fetchAA) return;
+    const readPages = await refreshPages($);
+    if (!discovered && !fetchAA && !readPages) return;
     if (fetchAA) {
       lastAARefresh = now;
       const result = await fetchAAPages(async (page) => {
@@ -478,26 +568,14 @@ async function refresh($) {
     )
       lastChange = found;
     rebuild();
-    await $.store.set("catalogue", {
-      runtime,
-      aa,
-      lastRefresh,
-      lastAARefresh,
-      lastChange,
-    });
+    await saveCatalogue($);
     await sync($);
     draw($);
   } catch {
     refreshError = "Catalogue refresh failed; previous evidence retained";
     // A failed discovery is retried in an hour, not after a day.
     if (discover && !discovered) discoverRetryAt = now + 3600000;
-    await $.store.set("catalogue", {
-      runtime,
-      aa,
-      lastRefresh,
-      lastAARefresh,
-      lastChange,
-    });
+    await saveCatalogue($);
     draw($);
   } finally {
     refreshBusy = false;
@@ -660,6 +738,49 @@ function contextActions($) {
     },
   };
 }
+// Every chat shares these, so a chat writes only what it changed over what is saved.
+async function saveDisplay($, changed) {
+  const saved = await $.store.get("display");
+  const held = isRecord(saved) ? saved : {};
+  const skip = [
+    ...new Set([
+      ...(Array.isArray(held.skipModels) ? held.skipModels : []),
+      ...(changed.skipModels ?? []),
+    ]),
+  ];
+  nativeUi.skipModels = skip;
+  await $.store.set("display", {
+    dock: changed.dock ?? held.dock ?? nativeUi.dock,
+    ...(skip.length ? { skipModels: skip } : {}),
+  });
+}
+function newerActions($) {
+  return {
+    // The person's press is the confirmation; older versions stay allowed.
+    use: (ids) =>
+      uiAction(
+        $,
+        async () => {
+          await change($, {
+            kind: "availability",
+            backend: ["api", "subscription"].includes(control.backend)
+              ? control.backend
+              : "subscription",
+            ids: [...control.verifiedIds, ...ids],
+            expectedRevision: control.revision,
+          });
+          await sync($);
+        },
+        "Saved. APEX can use " +
+          ids.map((id) => modelName({ runtime }, id)).join(" and ") +
+          " from the next request.",
+      ),
+    skip: async (ids) => {
+      await saveDisplay($, { skipModels: ids });
+      draw($);
+    },
+  };
+}
 function nativeActions($) {
   return {
     change: (command) =>
@@ -812,7 +933,7 @@ function nativeActions($) {
         $,
         async () => {
           nativeUi.dock = value;
-          await $.store.set("display", { dock: value });
+          await saveDisplay($, { dock: value });
         },
         "Dock preference saved.",
       ),
@@ -873,6 +994,7 @@ export function register(on, config = {}) {
       dock: ["expanded", "compact", "hidden"].includes(display?.dock)
         ? display.dock
         : "expanded",
+      skipModels: Array.isArray(display?.skipModels) ? display.skipModels : [],
     };
     const cache = await $.store.get("catalogue");
     if (cache && typeof cache === "object") {
@@ -883,8 +1005,12 @@ export function register(on, config = {}) {
       lastRefresh = cache.lastRefresh ?? 0;
       lastAARefresh = cache.lastAARefresh ?? cache.aa?.fetchedAt ?? 0;
       lastChange = cache.lastChange ?? null;
-      rebuild();
+      pages = isRecord(cache.pages?.models) ? cache.pages : null;
+      lastPages = pages ? (cache.lastPages ?? 0) : 0;
     }
+    // A first start has the benchmark copy shipped with APEX until the first refresh.
+    if (!aa) aa = catalogueFromPages(pages ?? TASK_SCORES);
+    rebuild();
     hostVersion = (await $.session.version()).version;
     const settings = await $.settings.read();
     pins = Boolean(
@@ -902,10 +1028,21 @@ export function register(on, config = {}) {
     });
     now = await $.clock.now();
     await loadLearning($);
+    gatewayUrl = Boolean(await $.env.get("ANTHROPIC_BASE_URL"));
     try {
-      effortCacheMode = effortCacheModeFrom(
-        await $.env.get("CLAUDE_CODE_MODEL_CAPABILITIES"),
-      );
+      // The engine reads variable names from the source, so each is spelled out.
+      const isSet = (v) => /^(1|true|yes|on)$/i.test(v ?? "");
+      effortCacheMode = effortCacheModeFrom({
+        capabilities: await $.env.get("CLAUDE_CODE_MODEL_CAPABILITIES"),
+        disableBetas: isSet(
+          await $.env.get("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS"),
+        ),
+        gateway: gatewayUrl,
+        cloud:
+          isSet(await $.env.get("CLAUDE_CODE_USE_BEDROCK")) ||
+          isSet(await $.env.get("CLAUDE_CODE_USE_VERTEX")) ||
+          isSet(await $.env.get("CLAUDE_CODE_USE_FOUNDRY")),
+      });
     } catch {}
     refreshTimer = $.clock.every(600000, async () => {
       now = await $.clock.now();
@@ -1354,8 +1491,8 @@ export function register(on, config = {}) {
         // Made-up benchmark figures for the receipt's charts (labelled demo).
         const demoScore = {
           "claude-haiku-5-5": [38, 0.04],
-          "claude-sonnet-5-5": [52, 0.11],
-          "claude-opus-5-5": [64, 0.42],
+          "claude-sonnet-5-6": [52, 0.11],
+          "claude-opus-5-6": [64, 0.42],
         };
         const cand = (model, effort, bump = 0) => ({
           model,
@@ -1379,13 +1516,13 @@ export function register(on, config = {}) {
           revision: 1,
           tier,
           reason,
-          original: { model: "claude-opus-5-5", effort: "high" },
+          original: { model: "claude-opus-5-6", effort: "high" },
           apexRequested: { model, effort },
           ranked: [
-            cand("claude-opus-5-5", "high", 4),
-            cand("claude-opus-5-5", "medium"),
-            cand("claude-sonnet-5-5", "medium", 2),
-            cand("claude-sonnet-5-5", "low"),
+            cand("claude-opus-5-6", "high", 4),
+            cand("claude-opus-5-6", "medium"),
+            cand("claude-sonnet-5-6", "medium", 2),
+            cand("claude-sonnet-5-6", "low"),
             cand("claude-haiku-5-5", "medium"),
           ],
           decisionSnapshot: {
@@ -1399,20 +1536,20 @@ export function register(on, config = {}) {
               benchmarkVersion: "demo",
             },
             baseline: {
-              taskScore: demoScore["claude-opus-5-5"][0] + 4,
-              benchmarkCostPerTask: demoScore["claude-opus-5-5"][1],
+              taskScore: demoScore["claude-opus-5-6"][0] + 4,
+              benchmarkCostPerTask: demoScore["claude-opus-5-6"][1],
             },
           },
         });
         const plan = [
-          ["claude-sonnet-5-5", "medium", "everyday"],
+          ["claude-sonnet-5-6", "medium", "everyday"],
           ["claude-haiku-5-5", "low", "quick"],
-          ["claude-opus-5-5", "high", "hard"],
-          ["claude-opus-5-5", "xhigh", "critical"],
-          ["claude-sonnet-5-5", "low", "everyday"],
+          ["claude-opus-5-6", "high", "hard"],
+          ["claude-opus-5-6", "xhigh", "critical"],
+          ["claude-sonnet-5-6", "low", "everyday"],
           ["claude-haiku-5-5", "medium", "quick"],
-          ["claude-opus-5-5", "medium", "hard"],
-          ["claude-sonnet-5-5", "medium", "everyday"],
+          ["claude-opus-5-6", "medium", "hard"],
+          ["claude-sonnet-5-6", "medium", "everyday"],
         ];
         ledger.events.push(
           ...plan.map(([m, eff, tier], i) =>
@@ -1434,7 +1571,7 @@ export function register(on, config = {}) {
           history: Array.from({ length: 49 }, (_, i) => {
             const [m, eff] = plan[i % plan.length];
             return historyRow(now - (i % 7) * 86400000 - i * 600000, {
-              original: { model: "claude-opus-5-5" },
+              original: { model: "claude-opus-5-6" },
               requested: { model: m, effort: eff },
               answered: m,
               tier: "everyday",
@@ -1709,7 +1846,30 @@ export function register(on, config = {}) {
       ...(e.effort !== undefined ? { effort: e.effort } : {}),
     };
     const id = e.turnId + ":" + e.index + ":" + (e.agentId ?? "main");
-    if (!e.agentId) mainNativeModel = e.model;
+    if (!e.agentId && mainNativeModel !== e.model) {
+      mainNativeModel = e.model;
+      rebuild();
+      // A model picked today may have no benchmark row yet: look for its page now.
+      void refresh($);
+    }
+    // A five-hour or weekly window is a subscription's, so billing needs no setup. A
+    // gateway's spend limit is metered money and still needs the person's consent.
+    if (
+      control.backend === "unknown" &&
+      !e.agentId &&
+      !gatewayUrl &&
+      hostUsage?.rateLimits?.some((l) =>
+        ["five_hour", "seven_day"].includes(l.kind),
+      )
+    )
+      try {
+        await change($, {
+          kind: "availability",
+          backend: "subscription",
+          ids: control.verifiedIds,
+          expectedRevision: control.revision,
+        });
+      } catch {}
     // Each agent keeps its own routing memory: the model holding its cache and the
     // size of its own conversation.
     let agent = null,
@@ -1783,6 +1943,7 @@ export function register(on, config = {}) {
             lastModel: agent.lastModel,
             lastEffort: agent.lastEffort,
             stepsOnModel: agent.steps,
+            effortCacheMode: effortCacheModeFor(e.model, effortCacheMode),
           })
         : {
             pair: original,
@@ -1804,7 +1965,10 @@ export function register(on, config = {}) {
           lastModel,
           lastEffort,
           stepsOnModel,
-          effortCacheMode,
+          effortCacheMode: effortCacheModeFor(
+            lastModel ?? e.model,
+            effortCacheMode,
+          ),
           stepHint: hint,
           lockModel: (control.main ?? "lock") === "lock",
         });
@@ -1889,6 +2053,23 @@ export function register(on, config = {}) {
           (result.usage.cache_read_input_tokens ?? 0) +
           (result.usage.cache_creation_input_tokens ?? 0) +
           (result.usage.output_tokens ?? 0);
+      if (!e.agentId && result.usage) {
+        const read = result.usage.cache_read_input_tokens ?? 0;
+        const use = {
+          model: reported ?? decision.pair.model,
+          effort: decision.pair.effort,
+          at: now,
+          read,
+          total:
+            read +
+            (result.usage.input_tokens ?? 0) +
+            (result.usage.cache_creation_input_tokens ?? 0),
+        };
+        // One effort change that lost the cache: price them as rewrites from here.
+        if (cacheKept(lastMainUse, use) === false)
+          effortCacheMode = "per_request";
+        lastMainUse = use;
+      }
       const evidence =
         snapshot.selected?.model === reported ? snapshot.selected : null;
       const u = result.usage,
@@ -2046,12 +2227,18 @@ export function register(on, config = {}) {
     const offer = contextNudge
       ? contextRow(elements, e.props, contextNudge, contextActions($))
       : null;
-    if (!drawing && !offer) return previous;
+    const fresh =
+      nativeUi.dock !== "hidden" && !e.props.view?.agentId ? newer() : [];
+    const upgrade = fresh.length
+      ? newerRow(elements, e.props, publicState(), fresh, newerActions($))
+      : null;
+    if (!drawing && !offer && !upgrade) return previous;
     return elements.Box({
       flexDirection: "column",
       children: [
         ...(previous ? [previous] : []),
         ...(drawing ? [drawing] : []),
+        ...(upgrade ? [upgrade] : []),
         ...(offer ? [offer] : []),
       ],
     });

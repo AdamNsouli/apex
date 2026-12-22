@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { classifyIntent } from "../plugins/apex/core/router.mjs";
 import {
-  taskScoresFromEvals,
+  taskScoresFromTests,
   withTaskScores,
 } from "../plugins/apex/core/catalogue.mjs";
+import { TASK_SCORES } from "../plugins/apex/core/task-scores.mjs";
 import { selectPair, TIERS } from "../plugins/apex/core/scoring.mjs";
 
 // What APEX reads a prompt as decides which benchmark it is scored on.
@@ -52,34 +53,37 @@ test("money, agreements and admissions are high-stakes", () => {
   );
 });
 
-// The per-task snapshot fills what AA's API leaves empty.
-test("task scores average their benchmarks and need every one of them", () => {
-  assert.deepEqual(
-    taskScoresFromEvals({
-      terminalBench40: 0.5,
-      frontierCode20: 0.3,
-      automationBenchPartialScore: 0.7,
-      hleDiamond: 0.4,
-      critptAgenticHard: null,
-      omniscienceAccuracy: 0.6,
-    }),
-    { coding: 40, agentic_coding: 60, knowledge: 60 },
-  );
+// The page snapshot fills what AA's API leaves empty.
+const tests = {
+  terminalBench40: 0.1,
+  terminalBench41: 0.5,
+  frontiercode20: 0.3,
+  automationbenchPartialScore: 0.7,
+  hleDiamond: 0.4,
+  omniscienceAccuracy: 0.6,
+};
+test("task scores average their benchmarks, need every one, and use the newest test version", () => {
+  assert.deepEqual(taskScoresFromTests({ tests }), {
+    coding: 40,
+    agentic_coding: 60,
+    knowledge: 60,
+  });
 });
 
-test("the snapshot fills empty scores for the same index version only", () => {
+test("the snapshot fills empty scores and time for the same index version only", () => {
   const snap = {
-    version: "5",
-    capturedAt: "2026-11-01",
-    models: { m: { terminalBench40: 0.5, frontierCode20: 0.3 } },
+    version: "5.1",
+    capturedAt: "2026-12-22",
+    models: { m: { tests, timePerTaskS: 200 } },
   };
   const a = {
     slug: "m",
-    benchmarkVersion: "5",
+    benchmarkVersion: "5.1",
     scores: { general: 50, coding: null },
   };
   assert.equal(withTaskScores(a, snap).scores.coding, 40);
-  assert.equal(withTaskScores(a, snap).taskScoresFrom, "2026-11-01");
+  assert.equal(withTaskScores(a, snap).taskTimeMs, 200000);
+  assert.equal(withTaskScores(a, snap).taskScoresFrom, "2026-12-22");
   // An API score is never overwritten.
   assert.equal(
     withTaskScores({ ...a, scores: { coding: 33 } }, snap).scores.coding,
@@ -92,15 +96,16 @@ test("the snapshot fills empty scores for the same index version only", () => {
   );
 });
 
-test("the snapshot shipped with APEX covers every Haiku, Sonnet and Opus 5.5 effort", async () => {
-  const { TASK_SCORES } = await import("../plugins/apex/core/task-scores.mjs");
-  for (const id of ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"])
+test("the shipped snapshot covers every effort of the current models, with cost and time", () => {
+  for (const id of ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"])
     for (const slug of ["low", "medium", "high", "xhigh"]
       .map((l) => id + "-" + l)
       .concat(id)) {
-      const s = taskScoresFromEvals(TASK_SCORES.models[slug]);
+      const row = TASK_SCORES.models[slug];
+      const s = taskScoresFromTests(row);
       for (const t of ["coding", "agentic_coding", "math", "knowledge"])
         assert.ok(Number.isFinite(s[t]), slug + " " + t);
+      assert.ok(row.costPerTask > 0 && row.timePerTaskS > 0, slug);
     }
 });
 

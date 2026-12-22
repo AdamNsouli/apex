@@ -129,7 +129,11 @@ test("readiness distinguishes disconnection, pins, expired evidence, access and 
     "Watching only",
   );
   assert.match(
-    present({ ...s, control: { ...s.control, verifiedIds: [] } }).blocker,
+    present({
+      ...s,
+      catalogue: [],
+      control: { ...s.control, verifiedIds: [] },
+    }).blocker,
     /models it includes/,
   );
   assert.match(
