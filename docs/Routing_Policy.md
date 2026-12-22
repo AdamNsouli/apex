@@ -1,4 +1,4 @@
-# Routing policy — 0.25.0-beta.1
+# Routing policy — 0.26.0-beta.1
 
 APEX compares model/effort pairs using benchmark evidence. The policy does not establish which model will succeed on an individual task. It contains no preferred model name: refreshed scores, measured benchmark cost and latency determine the pick. Offline replays and synthetic hook tests verify the policy, not real task quality or subscription savings.
 
@@ -30,7 +30,11 @@ Fresh specified tasks in Balanced/Save receive a note to follow the supplied pla
 
 ## Workers and Ultracode
 
-Workers use the base mode and their own cache history. Positively labelled workflow mappers/searchers receive an everyday specified-implementation budget; reviewer, architect, security, diagnostic and unknown descriptions retain the parent risk/difficulty without inheriting its specified-execution tag. Failed worker tools escalate that worker's tier. Existing Explore/lookup types use quick; Save also uses quick for other non-critical helpers unless their parent is specified. A worker requesting a model different from the native main model keeps that choice. Turning agent routing off leaves native workers alone and suppresses APEX's parallel nudge; it does not disable Claude's tools.
+Each agent is judged by its own description and prompt when it starts (`core/judge.mjs`): a kind of work (scout, research, review, build, test, think), a strength tier, whether the task is fully specified, and which tools it hints at. Descriptions lead with a verb, and the first one decides. A Haiku reading replaces the word rules' tier; work named as security, payments, data or health never drops below hard. When the kind is not certain, the main chat's demands apply as before. Save lowers a non-critical tier by one. Failed worker tools escalate that worker's tier.
+
+A certain task sent to `general-purpose` or `Explore` moves to the matching light type unless it mentions a browser, simulator, connector, skill, notebook or agents of its own; an open-ended build is never moved. If a permission rule refuses the light type, the original one is used. Any other named type is left alone. Nothing moves while a model is pinned, routing is on hold or the benchmarks have expired. An older version of a model is never picked once a newer one can be used, unless it is the one you chose. An agent given a model keeps it; when it merely inherited the chat's effort, APEX chooses the effort on that model.
+
+The main chat's standing guide is one system prompt section that does not change within a session. A reminder is attached to a prompt when the chat holds over 100k tokens and either made eight or more searches for the last prompt or grew by another 100k since the last reminder, never on two prompts in a row. Turning agent routing off removes the types, the guide, the reminder and the routing; Claude's own agent tools stay.
 
 Only Best and Max Power once can automatically enable Ultracode, for hard/critical tasks. Balanced and Save never do. The off switch rules it out everywhere. A qualifying fresh idle-composer prompt without attachments is held, the session switch is enabled, the original message is submitted, and the switch is disabled when its turn ends. Continuations, slash commands, running-turn input, held routing and pins do not trigger this sequence. Restart recovery disables an interrupted APEX-owned switch. Ultracode has no benchmark and can use far more than one request.
 

@@ -9,7 +9,7 @@ import {
   migrateMode,
 } from "./scoring.mjs";
 export { modeName, migrateMode };
-import { LEVELS, TASK_INDEX, finite } from "./catalogue.mjs";
+import { LEVELS, TASK_INDEX, finite, withoutSuperseded } from "./catalogue.mjs";
 export const initialControl = () => ({
   revision: 0,
   mode: "balanced",
@@ -54,6 +54,7 @@ export const effectiveMode = (control) =>
 // subagents: a note the model reads beside the prompt (never shown). A continuation,
 // a slash command or a message typed over a running turn gets none.
 import { teamNote } from "./delegation.mjs";
+import { isApexType, judgedIntent } from "./judge.mjs";
 export const fanOutNote = () => teamNote();
 // Guidance, not a tool-level prohibition: APEX cannot disable native agent tools.
 export const executionNote = () =>
@@ -214,6 +215,15 @@ export const QUICK_AGENTS = Object.freeze([
   "claude-code-guide",
   "statusline-setup",
 ]);
+// Built-in agents run at the chat's effort; any other type may set its own, and an
+// equal value then says nothing about where it came from.
+const INHERITS_EFFORT = new Set([
+  "general-purpose",
+  "Explore",
+  "Plan",
+  "claude",
+]);
+export const inheritsEffort = (type) => INHERITS_EFFORT.has(type);
 export function agentPlan({
   control,
   agentType,
@@ -221,11 +231,25 @@ export function agentPlan({
   agentModel,
   mainModel,
   mainIntent,
+  judged = null,
+  reading = null,
+  modelGiven = false,
+  effortInherited = false,
 }) {
   if ((control.agents ?? "auto") !== "auto")
     return { route: false, reason: "agent_routing_off" };
-  if (!mainModel || agentModel !== mainModel)
-    return { route: false, reason: "agent_model_chosen" };
+  const save = effectiveMode(control) === "save";
+  const own = judged?.sure ? judgedIntent(judged, { save, reading }) : null;
+  // APEX's own types name a fallback model only for when routing is off.
+  const inherited =
+    Boolean(mainModel) && (agentModel === mainModel || isApexType(agentType));
+  if (modelGiven || !inherited)
+    // It keeps the model it was given. If it merely inherited the chat's effort,
+    // that effort was never a choice about this task, so it is still judged.
+    return own && effortInherited
+      ? { route: true, intent: own, lockModel: true }
+      : { route: false, reason: "agent_model_chosen" };
+  if (own) return { route: true, intent: own };
   // Unknown workflow workers may be architects/reviewers. Require a positive
   // bounded reader label before assigning ordinary execution rather than judgment.
   if (
@@ -254,11 +278,10 @@ export function agentPlan({
     };
   // Search and lookup agents are quick tasks. The legacy Save helper shortcut
   // cannot erase a specified parent's implementation floor or risk signal.
-  const save =
-    effectiveMode(control) === "save" && mainIntent?.execution !== "specified";
+  const saveHelper = save && mainIntent?.execution !== "specified";
   if (
     QUICK_AGENTS.includes(agentType) ||
-    (save && tierFor(mainIntent ?? {}) !== "critical")
+    (saveHelper && tierFor(mainIntent ?? {}) !== "critical")
   )
     return {
       route: true,
@@ -616,11 +639,17 @@ export function route({
     intent.difficulty === "complex" ||
     intent.failures >= 2;
   const stale = now - fetchedAt > 72 * 3600000;
-  const compatible = routable.filter(
-    (m) =>
-      m.evidence.benchmarkVersion === baseline.evidence.benchmarkVersion &&
-      m.context >= inputTokens &&
-      thinkingMode(m) === thinkingMode(baseline),
+  // An older version never stands in for a newer one that can be used; only the
+  // model you started on, or the one holding the cache, stays in the running.
+  const compatible = withoutSuperseded(
+    routable.filter(
+      (m) =>
+        m.evidence.benchmarkVersion === baseline.evidence.benchmarkVersion &&
+        m.context >= inputTokens &&
+        thinkingMode(m) === thinkingMode(baseline),
+    ),
+    (m) => m.runtimeId,
+    [original.model, held],
   );
   const scored = (m, index) => finite(m.evidence?.scores?.[index]) !== null;
   // The task's own index is used only when every compared pair has it. Otherwise

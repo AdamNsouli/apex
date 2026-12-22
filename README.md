@@ -8,6 +8,8 @@
 
 APEX is executable middleware, not just instructions to Claude. It wraps the official `turn.step` hook and forwards the selected model and effort while preserving the streamed response and conversation. Three modes (Save, Balanced and Best) can be selected while work is running.
 
+**0.26.0-beta.1:** the subagent judge. APEX decides what kind of helper a task needs, gives it a light type with only the tools it needs, picks its model and effort from its own task, and tells the main chat when sending one is worth it.
+
 **0.25.0-beta.1:** current models. APEX ships scores for Opus 5.6, Sonnet 5.6 and Fable 5.2 beside the 5.5 models and refreshes them itself once a day from AA's public model pages, so an API key is optional. When your account gets a newer model, the strip offers it with one button instead of quietly doing nothing. Effort changes no longer count as a cache rewrite where Claude Code keeps the cache.
 
 **0.24.0-beta.1:** the main chat stays on its model by default, so its cached conversation is never stored again on another model; effort and subagents are still routed. `/apex main auto` allows moves that pay back.
@@ -86,7 +88,7 @@ See [INSTALL.md](INSTALL.md) for the complete setup and removal instructions.
 - Chooses by policy, not from a fixed list: among pairs that reach the task's floor within its wait limit, the one with the most score for the usage (score minus cost divided by what a point is worth for that task). No model name is built in, so a new model or changed benchmark numbers change the choice at the next daily refresh. Effort variants of confirmed models join automatically. The model your chat is set to is usable at once. Any other new model waits for your yes, one button in the strip or `/apex confirm-models`, because APEX cannot tell whether your plan includes it.
 - Compares general intelligence, coding, agentic coding and six domain indices. Local word rules read every prompt; for a fresh prompt of 20+ characters APEX also asks Haiku (low effort, no tools, no history, the prompt cut to 3,000 characters, 2.5 s limit) for one tiny rating and merges it, with code keeping risky prompts at least hard. `/apex reader local` turns the model call off. Math uses the general intelligence index as a proxy.
 - Keeps the native model when access, identity mapping, effort, capabilities, context size or freshness is unknown. New model discovery does not silently grant account access.
-- Respects user model/effort overrides through manual hold. Subagents are routed under the base mode (search agents as quick tasks); an agent given its own model keeps it, and `/apex agents off` leaves all agents alone.
+- Respects user model/effort overrides through manual hold. Subagents are judged by their own task (below); an agent given its own model keeps it, and `/apex agents off` leaves all agents alone.
 - Requires explicit APEX consent before changing requests on a confirmed direct-API backend. Consent is reset when a session starts or clears. Estimated reservations and unknown-cost liabilities protect APEX's routing budget; native requests are not stopped when that budget is exhausted.
 
 ## Live modes
@@ -110,7 +112,19 @@ Since AA's index v5 its free API no longer fills the coding and agentic indices,
 
 All three use the same rule: drop pairs under the tier's floor or over its wait limit, then take the most score for the usage. So no mode ever hands an ordinary prompt a five-minute answer or a model far too weak for it. A critical task keeps at least Balanced's floor and point worth in Save. **Max Power once** (`/apex quality-once`, or the button) sends one prompt to the strongest pair whatever it costs or takes, then goes back to your mode. Names from earlier versions still work and carry over: eco and Cost Efficient become Save; quality, Max Power and Max Power + Speed become Best; sports, Time Efficient and Max Speed become Balanced. An unknown saved mode becomes Balanced.
 
-**Subagents.** Search agents are always routed as quick tasks. Positively identified workflow mapping/search workers use the ordinary implementation tier; reviewers, architects and unknown workers retain the parent risk/difficulty without inheriting its specified-execution tag. In Save, other non-critical workers use the quick tier unless their parent is specified. Explicit worker models remain respected. Only in Best (or Max Power once), for the big tasks that qualify for ultracode (below), if ultracode is off or cannot be used, APEX attaches a short note, read by Claude and not shown to you, asking it to split independent parts across parallel subagents. It is never sent in Balanced/Save, with continuations, slash commands, messages typed over a running turn, or with `/apex agents off`. A specified task in Balanced/Save instead receives a single-main-agent execution note; this guides Claude but does not hard-disable its native tools.
+**Subagents.** Every agent is judged by its own task when it starts, not by the main chat's:
+
+| Kind of work                                                              | Type                        | Usual strength                              |
+| ------------------------------------------------------------------------- | --------------------------- | ------------------------------------------- |
+| Find or trace something in local files                                    | `apex:scout`                | quick or everyday                           |
+| Answer a question from the web                                            | `apex:researcher`           | everyday                                    |
+| Check existing work                                                       | `apex:reviewer`             | hard; critical for security, payments, data |
+| Make one fully decided change                                             | `apex:builder`              | everyday or hard                            |
+| Test, think, or anything needing a browser, simulator, connector or skill | the type that was asked for | by its task                                 |
+
+The four types carry a short tool list, so they start far smaller than `general-purpose` (about 67k tokens on the maintainer's setup), and that saving repeats at every step. APEX moves an agent to one only when its kind is certain and nothing in the task asks for a tool the type lacks. A small Haiku reading of the task sets the strength, with a floor for risky work. An agent given its own model keeps it; if it only inherited the chat's effort, the effort is still chosen.
+
+The main chat gets a short standing guide on when to send which agent. In a long chat that keeps searching by itself, a reminder comes with your next prompt, never in the middle of a task. APEX never starts or refuses an agent. In Best, a big task that cannot use ultracode also gets a note asking for a small parallel team. `/apex agents off` removes all of it.
 
 On 200 of the maintainer's labelled prompts with the 30 Oct data, starting on Opus 5.5 high (benchmark cost per AA task; real prompts are smaller, so compare modes, not bills): always Opus high $3.52 and 37 s; Save $2.58, typically 15 s, 43 of 200 below their labelled need; Balanced $2.96, 19 s, 14 of 200; Best $5.39, 37 s, 8 of 200; Max Power once $10.30, about 11 minutes, 0 of 200.
 
