@@ -1,116 +1,177 @@
-// Screenshot reference from the shipped primitive tree, not a terminal capture.
-import { dock, pane } from "../plugins/apex/hooks/interface.mjs";
+// Draws the shipped strip and panel as the desktop app lays them out: a proportional
+// font, real boxes, native buttons. An approximation for looking at the design, never
+// a screenshot of the app. Usage:
+//   node scripts/native-preview.mjs out.html [compact|inspect|detail|report|settings|evidence] [dark|light] [panel width]
+import { writeFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+import { dock, pane, newerRow } from "../plugins/apex/hooks/interface.mjs";
 import { initialControl } from "../plugins/apex/core/router.mjs";
-const escape = (s) =>
-  String(s)
+import { demoData } from "../plugins/apex/core/demo.mjs";
+import { summariseHistory } from "../plugins/apex/core/report.mjs";
+
+const esc = (s) =>
+  String(s ?? "")
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll('"', "&quot;");
 const elements = Object.fromEntries(
-  ["Box", "Text", "Button", "Input", "Select"].map((type) => [
+  ["Box", "Text", "Button", "Input", "Select", "Progress"].map((type) => [
     type,
     (props) => ({ type, props }),
   ]),
 );
-function html(node) {
+export const THEMES = {
+  dark: {
+    page: "#091318",
+    text: "#e6f2ee",
+    dim: "#9db3ac",
+    button: "#16282f",
+    edge: "#24383f",
+    onAccent: "#091318",
+    claude: "#d97757",
+    suggestion: "#8ab4f8",
+    success: "#7ccf8a",
+    merged: "#b79cff",
+    warning: "#e8c66a",
+    error: "#f0827a",
+    inactive: "#8fa39d",
+    promptBorder: "#2b4049",
+  },
+  light: {
+    page: "#ffffff",
+    text: "#1f1e1c",
+    dim: "#6b6a65",
+    button: "#f4f3ef",
+    edge: "#dcdad2",
+    onAccent: "#ffffff",
+    claude: "#c6613f",
+    suggestion: "#3b6fd4",
+    success: "#2f7d43",
+    merged: "#7a4fd0",
+    warning: "#8a6100",
+    error: "#b3352a",
+    inactive: "#7d7b74",
+    promptBorder: "#dcdad2",
+  },
+};
+const CELL = 7.2,
+  LINE = 20;
+const across = (v) => (typeof v === "number" ? v * CELL + "px" : v);
+const down = (v) => (typeof v === "number" ? v * LINE + "px" : v);
+const SIZES = { caption: 11, footnote: 12, body: 13.5, heading: 15, title: 18 };
+function html(node, c) {
   if (!node) return "";
-  const p = node.props;
-  if (node.type === "Text")
-    return `<div class="text" style="color:${p.dimColor ? "#9BA3B5" : (p.color ?? "inherit")};font-weight:${p.bold ? 700 : 400}">${escape(p.children)}</div>`;
+  const p = node.props,
+    ink = (k) => c[k] ?? k;
+  const kids = (Array.isArray(p.children) ? p.children : [p.children]).filter(
+    Boolean,
+  );
+  if (node.type === "Text") {
+    const cut = p.wrap && p.wrap !== "wrap";
+    return `<div style="font-size:${SIZES[p.size ?? "body"]}px;line-height:${p.size === "title" ? 1.35 : 1.45};color:${p.dimColor ? c.dim : ink(p.color ?? "text")};font-weight:${p.bold ? 600 : 400};min-width:0;${p.tabular ? "font-variant-numeric:tabular-nums;" : ""}${cut ? "overflow:hidden;text-overflow:ellipsis;white-space:nowrap" : "white-space:pre-wrap;overflow-wrap:anywhere"}">${esc(kids.join(""))}</div>`;
+  }
   if (node.type === "Button")
-    return `<span class="native-button">${p.hotkey ? `<b>${escape(p.hotkey)}:</b> ` : ""}${escape(p.label)}</span>`;
+    return `<button class="${p.variant ?? ""}">${esc(p.label)}</button>`;
   if (node.type === "Input")
-    return `<div>${escape(p.label)}: <span class="input">${escape(p.value || p.placeholder)}</span></div>`;
+    return `<label>${esc(p.label)}<input value="${esc(p.value)}" placeholder="${esc(p.placeholder)}"></label>`;
   if (node.type === "Select")
-    return `<div>${escape(p.label)}: ${escape(p.value)}</div>`;
-  return `<div class="box" style="flex-direction:${p.flexDirection ?? "row"};flex-wrap:${p.flexWrap ?? "nowrap"};gap:${p.gap ?? p.rowGap ?? 0}em ${p.gap ?? p.columnGap ?? 0}ch;padding:${p.padding ?? p.paddingY ?? 0}em ${p.padding ?? p.paddingX ?? 0}ch">${(p.children ?? []).map(html).join("")}</div>`;
-}
-export function nativePreview() {
-  const control = {
-    ...initialControl(),
-    mode: "sports",
-    revision: 2,
-    modeRevision: 2,
-    modeConsumedRevision: 1,
-    backend: "subscription",
-    verifiedIds: ["fixture-alpha", "fixture-beta"],
+    return `<label>${esc(p.label)}<select><option>${esc(p.options.find((o) => o.value === p.value)?.label ?? p.value)}</option></select></label>`;
+  const s = {
+    display: "flex",
+    "flex-direction": p.flexDirection ?? "row",
+    "flex-wrap": p.flexWrap ?? "nowrap",
+    "align-items": p.alignItems ?? "stretch",
+    "flex-grow": p.flexGrow ?? 0,
+    "flex-shrink": p.flexShrink ?? 1,
+    "column-gap": across(p.columnGap ?? p.gap ?? 0),
+    "row-gap": down(p.rowGap ?? p.gap ?? 0),
+    padding: `${down(p.paddingY ?? p.padding ?? 0)} ${across(p.paddingX ?? p.padding ?? 0)}`,
+    "margin-top": down(p.marginTop ?? 0),
+    "min-width": "0",
   };
-  const events = [
-    {
-      id: "r0",
-      sequence: 1,
-      step: 0,
-      kind: "request",
-      mode: "balanced",
-      revision: 0,
-      task: "agentic_coding",
-      risk: "normal",
-      original: { model: "fixture-alpha", effort: "high" },
-      apexRequested: { model: "fixture-beta", effort: "high" },
-      responseModel: "fixture-beta",
-      status: "complete",
-      observedUsd: 0.00104,
-      reason: "balanced_utility",
-    },
-    {
-      id: "tool-1",
-      sequence: 2,
-      kind: "tool",
-      tool: "Bash",
-      status: "complete",
-    },
-    {
-      id: "r1",
-      sequence: 3,
-      step: 1,
-      kind: "request",
-      mode: "balanced",
-      revision: 1,
-      task: "agentic_coding",
-      risk: "normal",
-      original: { model: "fixture-alpha", effort: "high" },
-      apexRequested: { model: "fixture-beta", effort: "high" },
-      status: "streaming",
-      observedUsd: null,
-      estimateUsd: 0.003,
-      reason: "balanced_utility",
-    },
-  ];
-  const state = {
-    control,
-    events,
-    ui: {
-      dock: "expanded",
-      view: "compact",
-      scope: "main",
-      selectedId: null,
-      notice: "",
-      budget: "",
+  if (p.width != null) s.width = across(p.width);
+  if (p.height != null) s.height = down(p.height);
+  if (p.backgroundColor) s.background = ink(p.backgroundColor);
+  if (p.borderStyle) {
+    s.border = "1px solid " + ink(p.borderColor ?? "promptBorder");
+    s["border-radius"] = "8px";
+  }
+  return `<div style="${Object.entries(s)
+    .map(([k, v]) => k + ":" + v)
+    .join(";")}">${kids.map((x) => html(x, c)).join("")}</div>`;
+}
+export function previewState(now = Date.now(), extra = {}) {
+  let n = 0;
+  const demo = demoData(now, () => ++n);
+  return {
+    control: {
+      ...initialControl(),
       backend: "subscription",
-      ids: "fixture-alpha fixture-beta",
+      verifiedIds: ["claude-haiku-5-5", "claude-sonnet-5-6", "claude-opus-5-6"],
     },
-    cost: {
-      observedApiEquivalentUsd: 0.00104,
-      reservedApiEquivalentUsd: 0.003,
-      unknownCostRequests: 0,
-    },
+    connected: true,
+    demo: true,
+    now,
+    events: demo.events,
+    agents: demo.agents,
+    hostUsage: { rateLimits: demo.rateLimits },
+    activity: { trimmed: demo.trimmed, notes: demo.notes },
+    report: { ...summariseHistory(demo.history, now), demo: true },
+    learning: { kinds: {} },
+    catalogue: demo.events[0].ranked.map((p) => ({
+      runtimeId: p.model,
+      effort: p.effort,
+      routable: true,
+      exclusions: [],
+      evidence: {
+        slug: p.model + "-" + p.effort,
+        scores: { general: p.rawScore },
+        prices: { input: 5, output: 25 },
+        benchmarkCostPerTask: p.costPerTaskUsd,
+      },
+    })),
+    evidenceFetchedAt: now - 7200000,
+    nextRefreshAt: now + 79200000,
     aaStatus: "connected",
-    catalogue: [{ routable: true }],
-    evidenceFetchedAt: Date.now(),
     runtime: [],
     aaVariants: [],
-    intent: { task: "agentic_coding" },
-    hostVersion: "2.1.292",
+    newer: [],
+    intent: { task: "coding" },
+    hostVersion: "2.1.354",
+    cost: {},
+    ...extra,
+    ui: {
+      dock: "expanded",
+      scope: "auto",
+      view: "compact",
+      selectedId: null,
+      evidencePage: 0,
+      historyPage: 0,
+      ...extra.ui,
+    },
   };
-  const actions = new Proxy({}, { get: () => () => {} });
-  const dockTree = dock(
-    elements,
-    { bodyColumns: 75, maxRows: 4, view: {} },
-    state,
-    actions,
-  );
-  const paneTree = pane(elements, { bodyColumns: 34 }, state, actions);
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>APEX native interface reference</title><style>
-  *{box-sizing:border-box}body{margin:0;padding:40px;background:#0B0C10;color:#E9EBF1;font:15px/1.6 system-ui}h1{font-weight:550;letter-spacing:-1px;font-size:30px;margin:0}p{color:#9BA3B5;margin:8px 0 24px;font-size:14px}.eyebrow{font:12px ui-monospace,monospace;letter-spacing:1.5px;color:#E8A33D;margin-bottom:10px}.window{border:1px solid #303645;border-radius:10px;overflow:hidden;background:#101218}.chrome{border-bottom:1px solid #232733;padding:14px 24px;font:12px ui-monospace,monospace;color:#9BA3B5;display:flex;justify-content:space-between}.workspace{display:grid;grid-template-columns:1fr 340px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}.conversation{padding:24px;display:flex;flex-direction:column;min-width:0}.pane{border-left:1px solid #303645;padding:12px;max-height:1050px;overflow:hidden}.box{display:flex;min-width:0}.text{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}.native-button{color:#E9EBF1;white-space:nowrap}.native-button b{color:#5B8CFF;font-weight:400}.muted{color:#9BA3B5}.transcript{flex:1;border:1px dashed #303645;color:#858EA1;padding:24px;min-height:260px}.transcript strong{color:#9BA3B5;font-weight:400}.dock{margin-top:32px;padding:16px 0;border-top:1px solid #303645}.composer{border-top:1px solid #303645;border-bottom:1px solid #303645;padding:18px 0;margin-top:16px;color:#858EA1}.footnote{color:#858EA1;font-size:12px;margin-top:20px}.tag{color:#5B8CFF}
-  </style><div class="eyebrow">VISUAL REFERENCE / SYNTHETIC FIXTURE / NO LIVE INFERENCE</div><h1>Built into the work.</h1><p>The prompt dock and native inspector use Claude Code's public UI primitives. This image renders the shipped component tree; it is not a live terminal screenshot.</p><div class="window"><div class="chrome"><span>CLAUDE CODE · NATIVE TERMINAL LAYOUT REFERENCE</span><span>APEX / COMPACT RAIL</span></div><div class="workspace"><div class="conversation"><div class="transcript"><strong>Claude's conversation occupies this area.</strong><br><br>APEX keeps the host transcript and prompt intact.<br>Routing receipts collect request metadata and tool names.<br><br><span class="tag">Synthetic state shown:</span><br>One completed request, a completed tool and one stream.<br>Sports mode is queued for the next request.<br><br>The compact rail docks beside the conversation on wide<br>fullscreen terminals, and above the prompt when narrow.</div><div class="dock">${html(dockTree)}</div><div class="composer">› Claude prompt input</div><div class="muted">Focus the dock: ctrl+x tab · Mode selector: m · Inspect: i</div></div><div class="pane">${html(paneTree)}</div></div></div><div class="footnote">This reference uses illustrative font and color rendering. Actual fonts, button chrome, scrolling and pane placement are controlled by the Claude host and terminal.</div></html>`;
+}
+export function preview(view = "compact", theme = "dark", columns = 56) {
+  const c = THEMES[theme],
+    actions = new Proxy({}, { get: () => () => {} });
+  const ui =
+    view === "detail" ? { view: "inspect", selectedId: "demo:8" } : { view };
+  const state = previewState(Date.now(), { ui });
+  const strip = (bodyColumns, more = {}) =>
+    `<section style="width:${bodyColumns * CELL}px">${html(dock(elements, { bodyColumns, maxRows: 4, view: {} }, { ...state, ...more, ui: { ...state.ui, ...more.ui } }, actions, "desktop"), c)}<div class="prompt">Message Claude</div></section>`;
+  const live = { demo: false };
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>APEX desktop preview</title><style>
+*{box-sizing:border-box}body{margin:0;padding:28px;background:${c.page};color:${c.text};font:13.5px/1.45 system-ui;display:flex;gap:36px;align-items:flex-start}
+main{display:flex;flex-direction:column;gap:26px}aside{border:1px solid ${c.edge};border-radius:12px;width:${columns * CELL + 24}px;padding:6px;flex-shrink:0}
+button{font:500 12.5px system-ui;color:${c.text};background:${c.button};border:1px solid ${c.edge};border-radius:7px;padding:3px 10px;white-space:nowrap}
+button.primary{background:${c.text};color:${c.page};border-color:${c.text}}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:${c.dim}}input,select{font:13px system-ui;color:${c.text};background:${c.button};border:1px solid ${c.edge};border-radius:7px;padding:5px 8px}
+.prompt{border:1px solid ${c.edge};border-radius:12px;padding:14px;margin-top:10px;color:${c.dim}}</style>
+<main>${strip(104)}${strip(104, { ui: { modeMenu: true } })}${strip(72)}${strip(46)}${strip(104, { ...live, agents: [], evidenceFetchedAt: null })}<section style="width:${104 * CELL}px">${html(newerRow(elements, { bodyColumns: 104 }, { ...state, runtime: [] }, ["claude-opus-5-6", "claude-sonnet-5-6"], actions, "desktop"), c)}</section></main>
+<aside>${html(pane(elements, { bodyColumns: columns }, state, actions, "desktop"), c)}</aside></html>`;
+}
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const [, , out, view, theme, columns] = process.argv;
+  if (!out) throw new Error("Give an output file, for example preview.html");
+  await writeFile(out, preview(view, theme, Number(columns) || 56));
 }

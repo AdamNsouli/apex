@@ -1,8 +1,8 @@
 import { test, expect, mock } from "claude-code/testing";
 
-// The rail draws its numbers as native charts: plan-usage gauges, a stacked bar
-// of the model mix, a column per request, and bars for the pick against your
-// own setting and the candidates. Shown here with the labelled demo data.
+// The panel draws its numbers as charts: plan usage, a column per request, and
+// bars for a pick against your own setting and what it was chosen from. Shown
+// here with the labelled demo data.
 function setup(on) {
   mock.store(on, {});
   mock.env(on, {});
@@ -24,7 +24,7 @@ const paneProps = (width) => ({
   placement: "inline" as const,
 });
 
-test("the rail shows usage gauges, the model mix and a column per request", async ($, on) => {
+test("the panel shows plan usage, agents and a column per request", async ($, on) => {
   const clock = setup(on);
   await $.session.start({
     cwd: "/tmp/apex-charts-test",
@@ -42,40 +42,34 @@ test("the rail shows usage gauges, the model mix and a column per request", asyn
         requestId: "apex",
         props: paneProps(width),
       });
-      expect(await ui.find({ type: "Text", text: /PLAN USAGE/ })).toBeDefined();
-      expect(await ui.find({ type: "Text", text: "5-hour" })).toBeDefined();
-      expect(
-        await ui.find({
-          type: "Text",
-          text: /resets in 2 h · leans to Save at 80%/,
-        }),
-      ).toBeDefined();
-      expect(
-        await ui.find({ type: "Text", text: /MODELS IN THIS CHAT/ }),
-      ).toBeDefined();
-      // 8 demo requests: 3 Sonnet, 2 Haiku, 3 Opus.
-      expect(
-        await ui.find({ type: "Text", text: "Sonnet 5.6 38% (3)" }),
-      ).toBeDefined();
-      expect(
-        await ui.find({ type: "Text", text: "Haiku 5.5 25% (2)" }),
-      ).toBeDefined();
-      expect(
-        await ui.find({ type: "Text", text: /RECENT REQUESTS/ }),
-      ).toBeDefined();
-      expect(
-        await ui.find({
-          type: "Text",
-          text: /colour = model · height = effort/,
-        }),
-      ).toBeDefined();
-      // The tallest column (Opus xhigh, 7/8 of the height) reaches the top row.
-      expect(await ui.find({ type: "Text", text: "▄ " })).toBeDefined();
+      const says = async (text) =>
+        expect(await ui.find({ type: "Text", text })).toBeDefined();
+      await says("Plan used");
+      await says("5 hours");
+      await says("82%");
+      await says("resets in 2 h");
+      await says(/Plan running low, so APEX picks a step cheaper/);
+      await says("This chat");
+      await says("8 requests");
+      // 8 demo requests: 2 Sonnet, 2 Haiku, 4 Opus.
+      await says("Sonnet 5.6 2");
+      await says("Haiku 5.5 2");
+      await says("Opus 5.6 4");
+      await says(/^About \d+% cheaper than Opus 5\.6 High on every step$/);
+      await says(/not a bill/);
+      // Every agent APEX judged, what it is doing and why it got that model.
+      await says("2 working");
+      await says("Scout");
+      await says(/quick task · was a general/);
+      // Only the terminal draws with characters; elsewhere the shapes are boxes.
+      const art = await ui.find({ type: "Text", text: /[▁▂▃▄▅▆▇█━╸]/ });
+      if (surface === "terminal") expect(art).toBeDefined();
+      else expect(art).toBeUndefined();
       await ui.unmount();
     }
 });
 
-test("the inspector compares the pick with your setting and charts the candidates", async ($, on) => {
+test("a request's page compares the pick with your setting and charts the candidates", async ($, on) => {
   const clock = setup(on);
   await $.session.start({
     cwd: "/tmp/apex-charts-test",
@@ -92,20 +86,24 @@ test("the inspector compares the pick with your setting and charts the candidate
     props: paneProps(80),
   });
   await ui.press({ key: "inspect" });
-  expect(
-    await ui.find({ type: "Text", text: /THIS PICK VS YOUR SETTING/ }),
-  ).toBeDefined();
-  expect(await ui.find({ type: "Text", text: /◆ APEX pick/ })).toBeDefined();
-  expect(await ui.find({ type: "Text", text: /Your setting/ })).toBeDefined();
-  expect(await ui.find({ type: "Text", text: /CANDIDATES/ })).toBeDefined();
-  // The chosen pair (the last demo pick, Sonnet medium) is the marked bar.
-  expect(
-    await ui.find({ type: "Text", text: /◆ Sonnet 5\.6 Medium/ }),
-  ).toBeDefined();
+  await ui.press({ key: "receipt-demo:8" });
+  const says = async (text) =>
+    expect(await ui.find({ type: "Text", text })).toBeDefined();
+  await says("Test score");
+  await says("Cost per test task");
+  await says("This pick");
+  await says("Your setting");
+  await says("What it chose from");
+  await says("Opus 5.6 Low");
+  await says(/cheaper, .* than your Opus 5\.6 High/);
+  // Back to the list, where every request can be opened.
+  await ui.press({ key: "follow-live" });
+  expect(await ui.find({ key: "receipt-demo:1" })).toBeDefined();
+  expect(await ui.find({ key: "follow-live" })).toBeUndefined();
   await ui.unmount();
 });
 
-test("with no requests and no plan reading the rail draws no empty charts", async ($, on) => {
+test("with no requests and no plan reading the panel draws no empty charts", async ($, on) => {
   const clock = setup(on);
   await $.session.start({
     cwd: "/tmp/apex-charts-test",
@@ -120,9 +118,7 @@ test("with no requests and no plan reading the rail draws no empty charts", asyn
     requestId: "apex",
     props: paneProps(72),
   });
-  expect(await ui.find({ type: "Text", text: /PLAN USAGE/ })).toBeUndefined();
-  expect(
-    await ui.find({ type: "Text", text: /MODELS IN THIS CHAT/ }),
-  ).toBeUndefined();
+  expect(await ui.find({ type: "Text", text: /Plan used/ })).toBeUndefined();
+  expect(await ui.find({ type: "Text", text: /This chat/ })).toBeUndefined();
   await ui.unmount();
 });

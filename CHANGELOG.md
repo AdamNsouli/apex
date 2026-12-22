@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.27.0-beta.1
+
+New: the strip and the panel, designed again from nothing.
+
+- **One symbol everywhere:** five rising bars. The colour is the model, the bars lit are the effort.
+- **Made for the desktop app too:** bars and charts are real shapes there. They used to be terminal characters, which came out ragged in a proportional font.
+- **Strip:** the model, the effort, why, plan use and the mode in one row. The second row says what needs you, with the button that fixes it, or which agents are working and what the chat has saved.
+- **Panel:** four pages, Now, History, Week and Setup. Every request has a **Why?** that compares it with your own setting and shows what it was chosen from.
+- **Agents are visible:** what each one does, on which model, and why.
+- **What it saves:** each chat shows how its picks compare with your own setting on every step. It is an estimate from public benchmark costs, not a bill.
+- **Setup in one press** on a new install. The technical settings moved under Advanced.
+- Plain words throughout; internal terms are gone.
+- **Fixed:** when Claude reported no usage, APEX's step was skipped without a word. It now leaves the request alone and saves the reason.
+- **Fixed:** benchmarks saved before a new model came out are filled in from the copy shipped with APEX, so an update works at once instead of after the next daily read.
+
+The routing rules are unchanged. Commands, shortcuts and saved settings work as before. The desktop look was checked in an emulation and the test harness, not in the app itself.
+
 ## 0.26.0-beta.1
 
 New: the subagent judge. It decides when an agent is worth sending, what type it should be, and how strong.
@@ -13,7 +30,7 @@ New: the subagent judge. It decides when an agent is worth sending, what type it
 - **Your choice wins:** with a pinned model, a hold or old benchmarks, no agent is moved to a light type.
 - `/apex agents off` removes all of this.
 
-Measured on 169 real agent tasks from the last 30 days, labelled by a separate model before the judge was written; rules were tuned on one half. On the other half: kind of work right 83%, strength right 74% and never two levels too low (word rules alone 56%), 22 of 22 moved agents of the right kind, none missing a tool it had used.
+Measured on 169 real agent tasks from the last 30 days, labelled by a separate model before the judge was written; rules were tuned on one half. On the other half: kind of work right 83%, strength right 74% and never two levels too low (word rules alone 60%), 22 of 22 moved agents of the right kind, none missing a tool it had used.
 
 Not measured: the live starting size of the new types, and how often the main chat follows the guide.
 

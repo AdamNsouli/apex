@@ -88,9 +88,7 @@ test("Max Power once is main-only, consumed under hold and cleared on session re
     },
   });
   await ui.press({ key: "receipt-once:1:main" });
-  expect(
-    await ui.find({ type: "Text", text: /· Max Power once/ }),
-  ).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /Max Power once/ })).toBeDefined();
   expect(
     await ui.find({
       type: "Text",
@@ -223,19 +221,16 @@ test("main request routes through the actual host hook chain; stream retained", 
   await inspector.press({ key: "inspect" });
   await inspector.press({ key: "receipt-turn-1:0:main" });
   expect(
-    await inspector.find({
-      type: "Text",
-      text: "APEX asked for: model-b / High",
-    }),
+    await inspector.find({ type: "Text", text: "APEX asked for" }),
   ).toBeDefined();
   expect(
-    await inspector.find({ type: "Text", text: "Answered by: model-b" }),
+    await inspector.find({ type: "Text", text: /model-b High/i }),
   ).toBeDefined();
   expect(
-    await inspector.find({
-      type: "Text",
-      text: "Effort actually used: not reported by Claude",
-    }),
+    await inspector.find({ type: "Text", text: "Answered by" }),
+  ).toBeDefined();
+  expect(
+    await inspector.find({ type: "Text", text: "Claude does not report it" }),
   ).toBeDefined();
   await inspector.press({ key: "settings" });
   await inspector.press({ key: "evidence" });
@@ -275,10 +270,10 @@ test("native pane mode controls exist and change state", async ($, on) => {
       placement: "inline",
     },
   });
-  await ui.press({ key: "mode-toggle" });
   expect(await ui.find({ key: "mode-best" })).toBeDefined();
   await ui.press({ key: "mode-best" });
-  expect(await ui.find({ type: "Text", text: /revision 1/ })).toBeDefined();
+  expect(await ui.find({ type: "Text", text: "Saved." })).toBeDefined();
+  expect((await ui.find({ key: "mode-best" })).props.label).toContain("Best");
   await ui.unmount();
 });
 test("mode changed during a stream affects the next request and changes effort", async ($, on) => {
@@ -398,7 +393,6 @@ test("mode changed during a stream affects the next request and changes effort",
       placement: "inline",
     },
   });
-  await ui.press({ key: "mode-toggle" });
   await ui.press({ key: "mode-save" });
   expect((await stream.next()).value.text).toBe("second");
   expect((await stream.next()).done).toBe(true);

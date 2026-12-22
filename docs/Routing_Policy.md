@@ -1,4 +1,4 @@
-# Routing policy — 0.26.0-beta.1
+# Routing policy — 0.27.0-beta.1
 
 APEX compares model/effort pairs using benchmark evidence. The policy does not establish which model will succeed on an individual task. It contains no preferred model name: refreshed scores, measured benchmark cost and latency determine the pick. Offline replays and synthetic hook tests verify the policy, not real task quality or subscription savings.
 
@@ -11,12 +11,12 @@ APEX compares model/effort pairs using benchmark evidence. The policy does not e
 7. Avoid model flapping and unproductive cache moves. Ordinary eligible changes normally wait two steps. A model change must repay storing the conversation over five benchmark-equivalent requests, counting score and cost in value modes; Max Power once requires higher score. A model whose efforts cannot meet the floor is replaced directly. Missing cache prices keep the current model when it still qualifies. Effort-only changes keep the cache on Opus 5.5+, Sonnet 5.5+, Fable 5.1+ and Haiku 5.5 when Claude Code talks to Anthropic directly (documented by Anthropic for Claude Code), so they are free there. On older models, gateways, cloud providers or with experimental betas disabled, an effort move has to repay one conversation rewrite over the same five-request horizon, unless it raises the task benchmark score or the current effort is below the floor.
 8. Before changing a direct-API request, require APEX credit consent and reserve the upper token-cost forecast against the configured estimate budget. Unknown costs retain their reservation. This budget governs APEX routing, not all native Claude spending. It does not buy credits or activate account extra usage.
 
-| Tier | Floor, share of strongest score | Worth of one score point | Benchmark wait limit |
-| --- | --- | --- | --- |
-| Quick | 40% | $0.03 | 30 s |
-| Everyday | 60% | $0.15 | 60 s |
-| Hard | 80% | $0.40 | 150 s |
-| Critical | 90% | $1.20 | 300 s |
+| Tier     | Floor, share of strongest score | Worth of one score point | Benchmark wait limit |
+| -------- | ------------------------------- | ------------------------ | -------------------- |
+| Quick    | 40%                             | $0.03                    | 30 s                 |
+| Everyday | 60%                             | $0.15                    | 60 s                 |
+| Hard     | 80%                             | $0.40                    | 150 s                |
+| Critical | 90%                             | $1.20                    | 300 s                |
 
 Balanced uses these values. Save values one score point at 70% of Balanced; critical work keeps at least Balanced's floor and point worth. Best values a point at six times Balanced, raises the floor by ten percentage points and doubles the wait limit. Eligible pairs compete on score minus benchmark cost divided by the worth of a score point. Max Power once selects the strongest eligible pair regardless of cost or wait, subject to the same guards. It applies only to one main dispatch, never a worker, and is consumed even if a guard holds native settings.
 

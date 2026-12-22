@@ -1,22 +1,25 @@
 import { duration, verdict } from "./receipt.mjs";
 import { migrateMode } from "./scoring.mjs";
-export const VERSION = "0.26.0-beta.1";
+export const VERSION = "0.27.0-beta.1";
 export const MODES = {
   save: {
     label: "Save",
     short: "Save",
+    plain: "Cheaper picks, for when a limit is close.",
     detail:
       "Spends less: a slightly lower bar and cheaper picks, for when your usage limit is close. Critical tasks keep their full bar.",
   },
   balanced: {
     label: "Balanced",
     short: "Balanced",
+    plain: "The best value for each task.",
     detail:
       "Matches reasoning to the task. Specified implementation uses a smaller execution budget; harder decisions keep stronger picks. No automatic Ultracode or parallel-agent nudge.",
   },
   best: {
     label: "Best",
     short: "Best",
+    plain: "Stronger picks, sometimes slower.",
     detail:
       "A higher bar and stronger picks, waiting up to twice as long. Ultracode and parallel subagents for hard and critical tasks.",
   },
@@ -25,6 +28,7 @@ export const MODES = {
 export const ONCE_MODE = {
   label: "Max Power once",
   short: "Once",
+  plain: "The strongest pair, for one message.",
   detail: "This prompt only: the strongest pair, whatever it costs or takes.",
 };
 // A mode saved by an older version (eco, quality, sports, max speed...) or unknown
@@ -56,9 +60,13 @@ const TIER_WORDS = {
   hard: "Hard task",
   critical: "Critical task",
 };
+// Reasons that only say the mode did its usual job.
+const ROUTINE = new Set(["balanced_policy", "save_policy", "best_policy"]);
 // "Hard task · best value for the task" for the latest main request.
-export function whyShort(e) {
+export function whyShort(e, { brief = false } = {}) {
   if (!e) return "";
+  if (brief && TIER_WORDS[e.tier] && !e.learnedSteps && ROUTINE.has(e.reason))
+    return TIER_WORDS[e.tier];
   return [
     TIER_WORDS[e.tier],
     e.learnedSteps ? "raised after a bad answer" : null,
@@ -89,13 +97,167 @@ export function activityLine(state) {
     .filter(Boolean)
     .join(" · ");
 }
+// Two bare counts read better as words: "in 9 s", "2 min ago".
+export function agoText(ms) {
+  if (!Number.isFinite(ms)) return "never";
+  const m = Math.max(0, Math.round(ms / 60000));
+  return m < 1
+    ? "just now"
+    : m < 90
+      ? m + " min ago"
+      : m < 2160
+        ? Math.round(m / 60) + " h ago"
+        : Math.round(m / 1440) + " days ago";
+}
+export function tookText(ms) {
+  if (!Number.isFinite(ms) || ms < 0) return "";
+  const s = Math.round(ms / 1000);
+  return s < 90 ? s + " s" : Math.round(s / 60) + " min";
+}
+const positive = (n) => typeof n === "number" && Number.isFinite(n) && n > 0;
+// "74% cheaper", "1.6 times the cost" or "" when there is nothing to say.
+function costWords(ratio) {
+  if (ratio <= 0.97) return Math.round((1 - ratio) * 100) + "% cheaper";
+  if (ratio >= 1.95)
+    return ratio.toFixed(1).replace(/\.0$/, "") + " times the cost";
+  if (ratio >= 1.03) return Math.round((ratio - 1) * 100) + "% dearer";
+  return "";
+}
+const plainPair = (state, p) =>
+  modelName(state, p.model).replace(/^Claude /, "") +
+  (p.effort ? " " + effortLabel(p.effort) : "");
+/** One request against your own setting, by public benchmark figures. */
+export function comparison(state, e) {
+  if (!e?.original || !e.apexRequested) return "";
+  const yours = plainPair(state, e.original);
+  if (
+    e.original.model === e.apexRequested.model &&
+    (e.original.effort ?? null) === (e.apexRequested.effort ?? null)
+  )
+    return "Same as your own setting";
+  const sel = e.decisionSnapshot?.selected,
+    base = e.decisionSnapshot?.baseline;
+  const cost =
+    positive(sel?.benchmarkCostPerTask) && positive(base?.benchmarkCostPerTask)
+      ? costWords(sel.benchmarkCostPerTask / base.benchmarkCostPerTask)
+      : "";
+  const gap =
+    positive(sel?.taskScore) && positive(base?.taskScore)
+      ? Math.round(sel.taskScore - base.taskScore)
+      : null;
+  const score =
+    gap === null
+      ? ""
+      : gap === 0
+        ? "same test score"
+        : Math.abs(gap) +
+          (Math.abs(gap) === 1 ? " point " : " points ") +
+          (gap > 0 ? "stronger" : "weaker") +
+          " in tests";
+  const said = [cost, score].filter(Boolean).join(", ");
+  return said ? said + " than your " + yours : "Instead of your " + yours;
+}
+/**
+ * What this chat's picks cost against your own setting on every step, by public
+ * benchmark cost: { requests, changed, ratio, text }. An estimate, never a bill.
+ */
+export function chatSaving(state, events) {
+  const list = events.filter((e) => e.kind !== "tool" && !e.agentId);
+  let ours = 0,
+    yours = 0,
+    known = 0,
+    changed = 0;
+  for (const e of list) {
+    if (
+      e.original?.model !== e.apexRequested?.model ||
+      (e.original?.effort ?? null) !== (e.apexRequested?.effort ?? null)
+    )
+      changed++;
+    const a = e.decisionSnapshot?.selected?.benchmarkCostPerTask,
+      b = e.decisionSnapshot?.baseline?.benchmarkCostPerTask;
+    if (positive(a) && positive(b)) {
+      ours += a;
+      yours += b;
+      known++;
+    }
+  }
+  const ratio = known ? ours / yours : null;
+  const settings = new Set(
+    list.map((e) => (e.original ? plainPair(state, e.original) : "")),
+  );
+  const against =
+    settings.size === 1 && [...settings][0]
+      ? [...settings][0] + " on every step"
+      : "your own settings";
+  const words = ratio === null ? "" : costWords(ratio);
+  return {
+    requests: list.length,
+    changed,
+    ratio,
+    text: words ? "About " + words + " than " + against : "",
+  };
+}
+const AGENT_NAMES = {
+  "apex:scout": "Scout",
+  "apex:researcher": "Researcher",
+  "apex:reviewer": "Reviewer",
+  "apex:builder": "Builder",
+  Explore: "Search agent",
+  Plan: "Planner",
+  "general-purpose": "General agent",
+  claude: "General agent",
+  "workflow-subagent": "Workflow agent",
+};
+/** This chat's agents, working ones first, then the newest. */
+export function agentRows(state) {
+  return [...(state.agents ?? [])]
+    .sort(
+      (a, b) =>
+        (b.status === "running") - (a.status === "running") || b.at - a.at,
+    )
+    .map((a) => {
+      const took = tookText((a.endedAt ?? state.now) - a.at);
+      const steps = a.steps
+        ? a.steps + (a.steps === 1 ? " step" : " steps")
+        : "";
+      const why = a.modelGiven
+        ? "model chosen when it was sent"
+        : (TIER_WORDS[a.tier]?.toLowerCase() ?? "keeps its own settings");
+      return {
+        id: a.id,
+        name: AGENT_NAMES[a.type] ?? String(a.type ?? "Agent"),
+        task: a.description,
+        pair: a.model ? { model: a.model, effort: a.effort } : null,
+        status: a.status,
+        progress: [
+          {
+            running: "working",
+            done: "done",
+            stopped: "stopped",
+            failed: "failed",
+          }[a.status] ?? a.status,
+          steps,
+          a.status === "running" ? "" : took,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        why:
+          a.asked && a.type !== a.asked && String(a.type).startsWith("apex:")
+            ? why +
+              " · was a " +
+              (AGENT_NAMES[a.asked] ?? a.asked).toLowerCase() +
+              " agent"
+            : why,
+      };
+    });
+}
 export const REASONS = {
   step_effort_recover:
     "One effort notch higher for this step: a tool call in the step before it failed.",
   step_effort_routine:
     "One effort notch lower for this step: the step before it only read and searched. The cached conversation is kept.",
   specified_execution_policy:
-    "The implementation has a concrete supplied contract. Selected against the current mode's implementation floor; safety constraints and high-risk classification remain visible.",
+    "You gave a clear plan to follow, so a lighter pick is enough. Risky work still gets a strong one.",
   execution_failure_escalation:
     "The specified implementation hit a failing check. Raised the reasoning tier; repeated failures use the critical floor.",
   failure_escalation:
@@ -141,14 +303,12 @@ export const REASONS = {
     "Kept the eligible cached effort: the alternative's estimated benefit does not repay storing the conversation again (this setup does not keep the cache when effort changes).",
   effort_change_cost_unknown:
     "Kept the eligible cached effort: the cache prices needed to evaluate an effort change are missing.",
-  save_policy:
-    "Selected for the most score for the usage, with Save's slightly lower bar and cheaper points.",
-  best_policy:
-    "Selected for the most score for the usage, with Best's higher bar and stronger points.",
+  save_policy: "The best value for this task, with Save's slightly lower bar.",
+  best_policy: "The best value for this task, with Best's higher bar.",
   best_once_policy:
     "Max Power once: selected as the strongest pair for this task.",
   balanced_policy:
-    "Selected for the most score for the usage among pairs good enough for this task, without a long wait.",
+    "The best value among the picks that are good enough for this task and not too slow.",
   cost_efficient_policy:
     "Selected as the cheapest pair good enough for this task.",
   time_efficient_policy:
@@ -199,7 +359,7 @@ function prettyId(id) {
 }
 export function modelName(state, id) {
   return (
-    state.runtime?.find((m) => m.id === id)?.name ??
+    state?.runtime?.find((m) => m.id === id)?.name ??
     prettyId(id) ??
     "Waiting for a request"
   );

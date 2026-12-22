@@ -1,4 +1,5 @@
 import { dock, pane, contextRow, newerRow } from "./interface.mjs";
+import { pairWords } from "./charts.mjs";
 import {
   initialControl,
   applyControl,
@@ -50,6 +51,7 @@ import {
   summariseHistory,
   reportText,
 } from "../core/report.mjs";
+import { demoData } from "../core/demo.mjs";
 import { wantsTrim, trimmedOutput, outputText } from "../core/output.mjs";
 import { limitLean, leanMode, limitsText } from "../core/limits.mjs";
 import { isExploration, wantsReview, reviewNote } from "../core/delegation.mjs";
@@ -92,6 +94,8 @@ import {
   describeRefresh,
   catalogueFromPages,
   newerModels,
+  newestModels,
+  withShipped,
 } from "../core/catalogue.mjs";
 import { pageUrl, parseReleasePage, joinPages } from "../core/aa-pages.mjs";
 import { TASK_SCORES } from "../core/task-scores.mjs";
@@ -367,6 +371,7 @@ const publicState = () => ({
   events: ledger.events,
   runtime,
   newer: newer(),
+  newest: newestModels(runtime),
   catalogue: models,
   hostVersion,
   hostUsage: demo
@@ -374,6 +379,7 @@ const publicState = () => ({
     : hostUsage,
   overhead,
   report: reportSummary,
+  agents: [...judgedAgents.values(), ...(demo?.agents ?? [])],
   learning,
   demo: Boolean(demo),
   activity: {
@@ -832,7 +838,7 @@ function nativeActions($) {
           await change($, { ...command, expectedRevision: control.revision });
           await sync($);
         },
-        "Saved to the host · revision " + (control.revision + 1),
+        "Saved.",
       ),
     open: async (view = "compact") => {
       nativeUi.view = view;
@@ -840,8 +846,8 @@ function nativeActions($) {
       await $.ui.open({
         id: "apex",
         title: "APEX",
-        columns: view === "compact" ? 34 : 72,
-        rows: view === "compact" ? 12 : 24,
+        columns: 56,
+        rows: 24,
       });
       draw($);
     },
@@ -852,6 +858,18 @@ function nativeActions($) {
       nativeUi.notice = "";
       nativeUi.modeMenu = false;
       draw($);
+    },
+    // Straight to what is missing, from the strip or the panel.
+    setup: async () => {
+      if (nativeUi.paneShown) nativeActions($).view("settings");
+      else await nativeActions($).open("settings");
+    },
+    useNewer: (ids) => newerActions($).use(ids),
+    // First-time setup in one press: the plan, and the models it may use.
+    start: async (backend, ids) => {
+      nativeUi.backend = backend;
+      nativeUi.advanced = undefined;
+      await nativeActions($).availability(ids.join(" "));
     },
     modeMenu: () => {
       nativeUi.modeMenu = !nativeUi.modeMenu;
@@ -917,7 +935,7 @@ function nativeActions($) {
           nativeUi.budget = value;
           await sync($);
         },
-        "APEX consent saved. Account billing remains a separate action.",
+        "Saved. Your Claude billing is not changed.",
       ),
     availability: (value) =>
       uiAction(
@@ -934,7 +952,7 @@ function nativeActions($) {
           nativeUi.ids = value;
           await sync($);
         },
-        "Account availability saved; exact evidence mappings still apply.",
+        "Saved.",
       ),
     mapping: (value) =>
       uiAction(
@@ -954,7 +972,7 @@ function nativeActions($) {
           });
           await sync($);
         },
-        "Verified mapping saved; incompatible effort evidence remains excluded.",
+        "Match saved.",
       ),
     toggle: () =>
       uiAction(
@@ -968,7 +986,7 @@ function nativeActions($) {
           });
           await sync($);
         },
-        "Routing updated for the next request.",
+        "Saved. It counts from your next message.",
       ),
     dock: (value) =>
       uiAction(
@@ -977,7 +995,7 @@ function nativeActions($) {
           nativeUi.dock = value;
           await saveDisplay($, { dock: value });
         },
-        "Dock preference saved.",
+        "Saved.",
       ),
     refresh: () =>
       uiAction(
@@ -994,7 +1012,7 @@ function nativeActions($) {
             );
           await refresh($, true);
         },
-        "Refresh requested; daily source limits apply.",
+        "Benchmarks refreshed.",
       ),
     dashboard: () =>
       uiAction($, async () => {
@@ -1052,6 +1070,7 @@ export function register(on, config = {}) {
     }
     // A first start has the benchmark copy shipped with APEX until the first refresh.
     if (!aa) aa = catalogueFromPages(pages ?? TASK_SCORES);
+    else aa = withShipped(aa);
     rebuild();
     hostVersion = (await $.session.version()).version;
     const settings = await $.settings.read();
@@ -1649,100 +1668,12 @@ export function register(on, config = {}) {
           draw($);
           return { text: "APEX demo data removed." };
         }
-        // Made-up benchmark figures for the receipt's charts (labelled demo).
-        const demoScore = {
-          "claude-haiku-5-5": [38, 0.04],
-          "claude-sonnet-5-6": [52, 0.11],
-          "claude-opus-5-6": [64, 0.42],
-        };
-        const cand = (model, effort, bump = 0) => ({
-          model,
-          effort,
-          rawScore: demoScore[model][0] + bump,
-          costUpperUsd: demoScore[model][1] * (1 + bump / 10),
-          costPerTaskUsd: demoScore[model][1],
-        });
-        const pick = (model, effort, tier, reason, i, n = 3) => ({
-          id: "demo:" + i,
-          demo: true,
-          sequence: ++ledger.sequence,
-          timestamp: now - (n + 1 - i) * 60000,
-          startedAt: now - (n + 1 - i) * 60000,
-          completedAt: now - (n + 1 - i) * 60000 + 9000,
-          kind: "request",
-          status: "complete",
-          agentId: null,
-          task: "coding",
-          risk: "normal",
-          revision: 1,
-          tier,
-          reason,
-          original: { model: "claude-opus-5-6", effort: "high" },
-          apexRequested: { model, effort },
-          ranked: [
-            cand("claude-opus-5-6", "high", 4),
-            cand("claude-opus-5-6", "medium"),
-            cand("claude-sonnet-5-6", "medium", 2),
-            cand("claude-sonnet-5-6", "low"),
-            cand("claude-haiku-5-5", "medium"),
-          ],
-          decisionSnapshot: {
-            fetchedAt: now - 3600000,
-            selected: {
-              taskScore: demoScore[model][0] + 2,
-              benchmarkCostPerTask: demoScore[model][1],
-              intelligence: demoScore[model][0],
-              aaSlug: model + "-" + effort,
-              effort,
-              benchmarkVersion: "demo",
-            },
-            baseline: {
-              taskScore: demoScore["claude-opus-5-6"][0] + 4,
-              benchmarkCostPerTask: demoScore["claude-opus-5-6"][1],
-            },
-          },
-        });
-        const plan = [
-          ["claude-sonnet-5-6", "medium", "everyday"],
-          ["claude-haiku-5-5", "low", "quick"],
-          ["claude-opus-5-6", "high", "hard"],
-          ["claude-opus-5-6", "xhigh", "critical"],
-          ["claude-sonnet-5-6", "low", "everyday"],
-          ["claude-haiku-5-5", "medium", "quick"],
-          ["claude-opus-5-6", "medium", "hard"],
-          ["claude-sonnet-5-6", "medium", "everyday"],
-        ];
-        ledger.events.push(
-          ...plan.map(([m, eff, tier], i) =>
-            pick(m, eff, tier, "balanced_policy", i + 1, plan.length),
-          ),
-        );
-        demo = {
-          rateLimits: [
-            {
-              kind: "five_hour",
-              percentUsed: 82,
-              resetsAt: new Date(now + 5400000).toISOString(),
-            },
-            { kind: "seven_day", percentUsed: 41 },
-          ],
-          trimmed: 2,
-          notes: { scout: 1, review: 0, team: 0 },
-          // A made-up week for /apex report: 3–11 requests a day.
-          history: Array.from({ length: 49 }, (_, i) => {
-            const [m, eff] = plan[i % plan.length];
-            return historyRow(now - (i % 7) * 86400000 - i * 600000, {
-              original: { model: "claude-opus-5-6" },
-              requested: { model: m, effort: eff },
-              answered: m,
-              tier: "everyday",
-              agent: i % 9 === 0,
-            });
-          }).filter((_, i) => i % 7 !== 3 || i < 20),
-        };
+        ledger.events = ledger.events.filter((x) => !x.demo);
+        demo = demoData(now, () => ++ledger.sequence);
+        ledger.events.push(...demo.events);
         draw($);
         return {
-          text: "APEX demo: eight made-up requests and a made-up plan reading are shown in the strip and rail. Nothing was sent. /apex demo off removes them.",
+          text: "APEX demo: eight made-up requests, three made-up agents and a made-up plan reading are shown in the strip and panel. Nothing was sent. /apex demo off removes them.",
         };
       }
       if (verb === "why")
@@ -1978,7 +1909,7 @@ export function register(on, config = {}) {
   });
   on("session.measure", async ($, e, next) => {
     hostUsage = await $.session.usage();
-    contextTokens = hostUsage.context?.tokens ?? null;
+    contextTokens = hostUsage?.context?.tokens ?? null;
     draw($);
     return next(e);
   });
@@ -1988,7 +1919,7 @@ export function register(on, config = {}) {
     now = await $.clock.now();
     if (!e.agentId) {
       hostUsage = await $.session.usage();
-      contextTokens = hostUsage.context?.tokens ?? null;
+      contextTokens = hostUsage?.context?.tokens ?? null;
       if (!overhead) await refreshOverhead($);
     }
     if (!e.agentId && e.index === 0 && readerPending) {
@@ -2180,6 +2111,7 @@ export function register(on, config = {}) {
           tier: plan.route ? tierFor(plan.intent) : null,
           reason: decision.reason,
           steps: e.index + 1,
+          status: "running",
         });
     }
     const task = e.agentId
@@ -2397,10 +2329,8 @@ export function register(on, config = {}) {
             ...e.props,
             suffix:
               (e.props.suffix ?? "") +
-              " · APEX " +
-              active.apexRequested.model +
-              " / " +
-              (active.apexRequested.effort ?? "default"),
+              " · " +
+              pairWords({ runtime }, active.apexRequested),
           },
         })
       : next(e);
@@ -2413,14 +2343,29 @@ export function register(on, config = {}) {
       e.props,
       { ...publicState(), ui: nativeUi, aaVariants: aa?.models ?? [] },
       nativeActions($),
+      e.surface,
     );
     const offer = contextNudge
-      ? contextRow(elements, e.props, contextNudge, contextActions($))
+      ? contextRow(
+          elements,
+          e.props,
+          contextNudge,
+          contextActions($),
+          publicState(),
+          e.surface,
+        )
       : null;
     const fresh =
       nativeUi.dock !== "hidden" && !e.props.view?.agentId ? newer() : [];
     const upgrade = fresh.length
-      ? newerRow(elements, e.props, publicState(), fresh, newerActions($))
+      ? newerRow(
+          elements,
+          e.props,
+          publicState(),
+          fresh,
+          newerActions($),
+          e.surface,
+        )
       : null;
     if (!drawing && !offer && !upgrade) return previous;
     return elements.Box({
@@ -2442,6 +2387,7 @@ export function register(on, config = {}) {
       e.props,
       { ...publicState(), ui: nativeUi, aaVariants: aa?.models ?? [] },
       nativeActions($),
+      e.surface,
     );
   });
   on("ui.close", async ($, e, next) => {

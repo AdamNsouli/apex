@@ -60,6 +60,18 @@ export function snapshotFor(version, stored = null, shipped = TASK_SCORES) {
     ) ?? null
   );
 }
+// Benchmarks saved by an earlier version, with the models that came out since added
+// from the copy shipped with this one. Saved rows win, and another index version is
+// never mixed in.
+export function withShipped(aa, shipped = catalogueFromPages(TASK_SCORES)) {
+  if (!Array.isArray(aa?.models) || !Array.isArray(shipped?.models)) return aa;
+  const version = (rows) =>
+    rows.find((m) => m.benchmarkVersion)?.benchmarkVersion;
+  if (String(version(aa.models)) !== String(version(shipped.models))) return aa;
+  const have = new Set(aa.models.map((m) => m.slug));
+  const missing = shipped.models.filter((m) => !have.has(m.slug));
+  return missing.length ? { ...aa, models: [...aa.models, ...missing] } : aa;
+}
 // Fills what the API left empty (per-task scores, time per task) from the snapshot.
 export function withTaskScores(a, snapshot = TASK_SCORES, fields = undefined) {
   if (!a?.scores || !snapshot?.version) return a;
@@ -288,6 +300,20 @@ export function newerModels(runtime, verifiedIds = []) {
 // confirming access. A variant benchmarked with a fallback option on joins this way
 // only for a model whose access you confirmed, and stays marked as such. Failing both,
 // the bare slug joins by exact identity.
+// The newest Haiku, Sonnet and Opus on the account, for first-time setup. Fable is
+// left out because it uses a plan much faster; it can be allowed by hand.
+export function newestModels(runtime) {
+  const best = new Map();
+  for (const m of runtime ?? []) {
+    const v = lineVersion(m.id);
+    if (!v || !["haiku", "sonnet", "opus"].includes(v.line)) continue;
+    if (v.version > (best.get(v.line)?.version ?? -1))
+      best.set(v.line, { version: v.version, id: m.id });
+  }
+  return ["haiku", "sonnet", "opus"]
+    .map((line) => best.get(line)?.id)
+    .filter(Boolean);
+}
 export function joinCatalogue(
   runtime,
   benchmarks,
