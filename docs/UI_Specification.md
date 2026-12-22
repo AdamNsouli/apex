@@ -20,7 +20,17 @@ Settings is a native browser dialog with four guided steps: Host â†’ Evidence â†
 
 ## Native contract
 
-The rail requests 34 body columns, displays current pair and controls before history, shows up to three recent requests and opens the integrated inspector. It does not force composer focus. The host owns its placement, full height, typography and scrolling. The prompt strip has at most two rows at rest, yields to native surveys, preserves other mods and suppresses duplicate docked controls. Narrow widths abbreviate High Quality to Quality where necessary.
+**One symbol.** The signal is five rising bars: the colour is the model, the number lit is the effort. It stands in front of every pick, in the strip, the panel, the agents and the history. Any other colour means something needs attention: amber for a limit or a missing step, red for a failure.
+
+**Strip.** Row one says which model, how hard it thinks and why, then plan use, the mode and Open. Row two says the one thing worth knowing now: what needs you (with the button that fixes it), else which agents are working and what the chat has saved. Parts drop out as the window narrows; the model name and Open never do.
+
+**Panel.** Four pages. Now: the current pick, how it picks, agents, plan use, this chat. History: every request, and for each one why it was picked, against your own setting and what it was chosen from. Week: who answered, by day. Setup: what must be in order, one press to start, everything technical under Advanced.
+
+**Drawing.** The terminal draws bars with characters. Every other surface draws real boxes, because a proportional font breaks character art. Text sizes are sent only from Claude Code 2.1.354, since older versions refuse a tree with a property they do not know. Content stops at 84 columns.
+
+**Words.** Plain sentences, no internal names. Savings are always called an estimate from public benchmark costs.
+
+The strip yields to native surveys, preserves other mods and suppresses duplicate docked controls. The panel does not take focus from the composer. The host owns placement, height, fonts and scrolling.
 
 Every actionable control routes to real host or local state. Unavailable actions are disabled in the browser and noninteractive dim text in the native SDK. No UI exploration calls a model. Acknowledgment and main-request consumption are separate; current streams are never restarted.
 

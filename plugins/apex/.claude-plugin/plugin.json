@@ -1,6 +1,6 @@
 {
   "name": "apex",
-  "version": "0.26.0-beta.1",
+  "version": "0.27.0-beta.1",
   "description": "Native main-request model and effort routing with live modes, evidence and receipts. Uses only models you have confirmed. An Artificial Analysis key is optional.",
   "author": {
     "name": "Zoran"

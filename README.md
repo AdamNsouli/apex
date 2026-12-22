@@ -8,6 +8,8 @@
 
 APEX is executable middleware, not just instructions to Claude. It wraps the official `turn.step` hook and forwards the selected model and effort while preserving the streamed response and conversation. Three modes (Save, Balanced and Best) can be selected while work is running.
 
+**0.27.0-beta.1:** the strip and the panel were designed again from nothing: one symbol for model and effort, four plain pages, a Why? for every request, agents in view, and setup in one press. Routing is unchanged.
+
 **0.26.0-beta.1:** the subagent judge. APEX decides what kind of helper a task needs, gives it a light type with only the tools it needs, picks its model and effort from its own task, and tells the main chat when sending one is worth it.
 
 **0.25.0-beta.1:** current models. APEX ships scores for Opus 5.6, Sonnet 5.6 and Fable 5.2 beside the 5.5 models and refreshes them itself once a day from AA's public model pages, so an API key is optional. When your account gets a newer model, the strip offers it with one button instead of quietly doing nothing. Effort changes no longer count as a cache rewrite where Claude Code keeps the cache.
@@ -144,15 +146,22 @@ A qualifying task typed at an idle prompt is held for a moment: APEX runs `/effo
 
 ## Interface
 
-`/apex rail` opens the **compact native rail**: current pair, one mode selector and Inspect, plan-usage gauges, the model mix as a stacked bar, a column per recent request, and the last three main requests. It requests 34 body columns; Claude chooses docking, inline placement and height. A wide terminal places it beside the conversation. A narrow terminal places it above the composer. Hide it and reopen with `/apex`; no browser is required.
+Colour is the model; bars lit is the effort. That one symbol stands in front of every pick.
 
-![Actual Claude terminal rail, rasterized from host PTY output; isolated dummy credential, no inference](docs/screenshots/native-terminal-rail.png)
+![The strip and the panel as the desktop app lays them out, with made-up data](docs/screenshots/desktop-now.png)
 
-This is actual Claude Code 2.1.330 ANSI output converted to an image, with local font rendering. The eight requests and the plan reading come from `/apex demo` (made-up, labelled data); no inference ran. [Narrow terminal](docs/screenshots/native-terminal-inline.png) · [Acknowledged pending mode](docs/screenshots/native-terminal-inline-pending.png).
+**The strip** above the prompt shows the model, the effort, why, your plan use and the mode. Its second row says what needs you, with the button that fixes it, or which agents are working and what the chat has saved. Press `m` for the modes and `i` for the panel after focusing it with `ctrl+x tab` or a click. Choose two rows, one row or hidden in Setup.
 
-The **prompt strip** is the two-row fallback. Its expanded, compact or hidden preference is saved locally. It yields to native surveys, preserves other mods, and suppresses duplicate controls while the rail is docked. Focus it with Claude's `ctrl+x tab`; `m` opens modes and `i` opens the rail. The mode chooser uses `s`, `b`, `e` (Save, Balanced, Best) while its site has focus. Host fonts, button chrome, scrolling and focus remain native. Desktop panes have harness coverage; live desktop rendering is unverified.
+**The panel** (`/apex`) has four pages:
 
-**Inspect** puts history, the selected receipt and its frozen evidence together. Selection stays on the historical request until you choose Follow live. Settings, consent and catalogue comparisons open contextually. Main and observed agent scopes remain distinct; agent receipts show how each agent was routed.
+| Page    | What it answers                                                                             |
+| ------- | ------------------------------------------------------------------------------------------- |
+| Now     | What is running, why, which agents are out, how much of the plan is used                    |
+| History | Every request. **Why?** compares it with your own setting and shows what it was chosen from |
+| Week    | Which models really answered, how often APEX changed yours, day by day                      |
+| Setup   | Is everything in order; one press to start; technical settings under Advanced               |
+
+A wide terminal places the panel beside the chat, a narrow one above the prompt. [In the terminal](docs/screenshots/native-terminal-rail.png) · [narrow](docs/screenshots/native-terminal-inline.png) · [Why?](docs/screenshots/desktop-why.png) · [Week](docs/screenshots/desktop-week.png). Terminal pictures are real Claude Code output turned into an image. Desktop pictures are an emulation made from the shipped code; the app itself was not captured. All of them show `/apex demo` data.
 
 The optional **browser workspace** has one command bar, stepped request history and a narrow inspector. A step means an actual outgoing model/effort change. Tool markers mean recorded tool activity. Time view plots only known start/completion timestamps. Complete retained history is paginated, not silently hidden; theme and compact-view preferences persist locally.
 
