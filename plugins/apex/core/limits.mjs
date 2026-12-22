@@ -56,7 +56,11 @@ export function untilText(resetsAt, now) {
   const t = Date.parse(resetsAt ?? "");
   if (!Number.isFinite(t) || !Number.isFinite(now) || t <= now) return "";
   const m = Math.round((t - now) / 60000);
-  return m < 90 ? `resets in ${m} min` : `resets in ${Math.round(m / 60)} h`;
+  return m < 90
+    ? `resets in ${m} min`
+    : m < 2160
+      ? `resets in ${Math.round(m / 60)} h`
+      : `resets in ${Math.round(m / 1440)} days`;
 }
 
 export function limitsText(setting, rateLimits, now) {

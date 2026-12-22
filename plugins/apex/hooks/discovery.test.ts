@@ -133,8 +133,6 @@ test("benchmark data without discovered models still shows a refresh as eligible
     },
   });
   await ui.press({ key: "settings" });
-  expect(
-    await ui.find({ type: "Text", text: /Next refresh eligible now/ }),
-  ).toBeDefined();
+  expect(await ui.find({ type: "Text", text: /Next read: now/ })).toBeDefined();
   await ui.unmount();
 });

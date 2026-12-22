@@ -41,31 +41,26 @@ test("demo fills the strip with labelled sample data, and off removes it", async
     component: "AbovePrompt",
     props: strip(120),
   });
-  expect(
-    await ui.find({ type: "Text", text: /Sonnet 5\.6 \/ Medium/ }),
-  ).toBeDefined();
-  // Plan usage is two meters: a coloured fill, a dim track and the figure.
-  expect(await ui.find({ type: "Text", text: "82%" })).toBeDefined();
-  expect(await ui.find({ type: "Text", text: "41%" })).toBeDefined();
-  expect(await ui.find({ type: "Text", text: /^█{6}/ })).toBeDefined();
-  expect(
-    await ui.find({ type: "Text", text: "near limit: cheaper" }),
-  ).toBeDefined();
-  expect(
-    await ui.find({
-      type: "Text",
-      text: /Demo data · Everyday task · best value/,
-    }),
-  ).toBeDefined();
-  expect(
-    await ui.find({
-      type: "Text",
-      text: /6 model switches · 2 outputs trimmed · 1 subagent hint/,
-    }),
-  ).toBeDefined();
+  const says = async (text) =>
+    expect(await ui.find({ type: "Text", text })).toBeDefined();
+  // Which model, how hard it thinks, and why.
+  await says("Opus 5.6");
+  await says("Low");
+  await says(/^Everyday task/);
+  // Plan usage is two meters: a coloured line and the figure.
+  await says("82%");
+  await says("41%");
+  await says(/^━{4}/);
+  await says(
+    /Demo data · 2 agents working: Scout, Reviewer · About \d+% cheaper/,
+  );
   await ui.redraw(strip(64));
-  expect(await ui.find({ type: "Text", text: /^████/ })).toBeDefined();
-  expect(await ui.find({ type: "Text", text: "82%" })).toBeDefined();
+  await says("82%");
+  expect(await ui.find({ type: "Text", text: "41%" })).toBeUndefined();
+  // However narrow, it still names the model and opens the panel.
+  await ui.redraw(strip(28));
+  await says("Opus 5.6");
+  expect(await ui.find({ key: "dock-inspect" })).toBeDefined();
   await $.command.run({ command: "apex", args: "demo off" });
   await ui.redraw(strip(120));
   expect(await ui.find({ type: "Text", text: /Demo data/ })).toBeUndefined();

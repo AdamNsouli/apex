@@ -1,126 +1,51 @@
-// Native charts for the strip and rail, drawn with the host's own Box and Text:
-// coloured block runs, never an SVG in a frame. Every chart keeps a short text
-// figure beside it, so the number is still readable where colour is not.
+// The panel's charts, drawn with the shapes in look.mjs. Each keeps a figure beside
+// it, so nothing is read from colour or length alone.
 import { LEAN_AT, SAVE_AT, readLimits, untilText } from "../core/limits.mjs";
-import { modelName, effortLabel } from "../core/presentation.mjs";
+import { effortWord, modelColor, shortName } from "./look.mjs";
 
-const RIGHT = "▏▎▍▌▋▊▉"; // 1/8 … 7/8 of a cell, filled from the left
-const UP = "▁▂▃▄▅▆▇█"; // 1/8 … 8/8 of a cell, filled from the bottom
-
-// Theme keys, so light and dark themes both keep their contrast.
-export function modelColor(id) {
-  const s = String(id ?? "");
-  if (/haiku/i.test(s)) return "success";
-  if (/sonnet/i.test(s)) return "suggestion";
-  if (/opus/i.test(s)) return "claude";
-  if (/fable/i.test(s)) return "merged";
-  return "subtle";
-}
-// How hard the model was asked to think, as a share of the tallest column.
-export function effortHeight(effort) {
-  return (
-    { low: 0.25, medium: 0.5, high: 0.75, xhigh: 0.875, max: 1 }[effort] ?? 0.5
-  );
-}
+const WINDOWS = [
+  ["five_hour", "5 hours", "5h"],
+  ["seven_day", "Week", "Week"],
+];
+// Grey while there is room, amber where APEX starts saving, red where it saves fully.
 export function usageTone(kind, percent) {
   return percent >= (SAVE_AT[kind] ?? 95)
     ? "error"
     : percent >= (LEAN_AT[kind] ?? 80)
       ? "warning"
-      : "success";
+      : "inactive";
 }
-// "█████▌" for 5.5 of `width` cells, and the track that completes it.
-export function barRuns(value, max, width) {
-  const w = Math.max(1, Math.floor(width));
-  const share =
-    Number.isFinite(value) && Number.isFinite(max) && max > 0
-      ? Math.min(1, Math.max(0, value / max))
-      : 0;
-  const eighths = Math.round(share * w * 8);
-  const full = Math.floor(eighths / 8),
-    part = eighths % 8;
-  const fill = "█".repeat(full) + (part ? RIGHT[part - 1] : "");
-  return { fill, track: "░".repeat(Math.max(0, w - fill.length)) };
-}
-const row = (Box, children, props = {}) =>
-  Box({ flexDirection: "row", flexWrap: "nowrap", children, ...props });
-
-// One horizontal bar: coloured fill, dim track.
-export function bar(elements, { value, max = 100, width, color }) {
-  const { Box, Text } = elements;
-  const { fill, track } = barRuns(value, max, width);
-  return row(Box, [
-    ...(fill ? [Text({ children: fill, color, wrap: "truncate" })] : []),
-    ...(track
-      ? [Text({ children: track, dimColor: true, wrap: "truncate" })]
-      : []),
-  ]);
-}
-// The strip's inline meter: "5h ██████▌░ 82%".
-export function meter(elements, kind, percent, width = 8) {
-  const { Box, Text } = elements;
-  const name = kind === "five_hour" ? "5h" : "week";
-  return row(
-    Box,
-    [
-      Text({ children: name, dimColor: true }),
-      bar(elements, { value: percent, width, color: usageTone(kind, percent) }),
-      Text({ children: Math.round(percent) + "%" }),
-    ],
-    { columnGap: 1 },
+// The strip's small meters, one per plan window.
+export function meters(k, rateLimits, cells = 8) {
+  const l = readLimits(rateLimits);
+  return WINDOWS.filter(([kind]) => l[kind]).map(([kind, , label]) =>
+    k.fixed(
+      k.row([
+        k.note(label),
+        k.level(l[kind].percent, {
+          cells,
+          color: usageTone(kind, l[kind].percent),
+        }),
+        k.figure(Math.round(l[kind].percent) + "%"),
+      ]),
+    ),
   );
 }
-export function meters(elements, rateLimits, width = 8) {
-  const l = readLimits(rateLimits);
-  return ["five_hour", "seven_day"]
-    .filter((k) => l[k])
-    .map((k) => meter(elements, k, l[k].percent, width));
+// The panel's plan windows: a long bar, the figure and when it resets.
+export function usageRows(k, rateLimits, now) {
+  const l = readLimits(rateLimits),
+    cells = Math.max(8, Math.min(28, k.width - 32));
+  return WINDOWS.filter(([kind]) => l[kind]).map(([kind, label]) => {
+    const { percent, resetsAt } = l[kind];
+    return k.row([
+      k.fixed(k.text(label), { width: 8 }),
+      k.level(percent, { cells, color: usageTone(kind, percent) }),
+      k.fixed(k.figure(Math.round(percent) + "%"), { width: 5 }),
+      k.fill(k.note(untilText(resetsAt, now), { wrap: "truncate" })),
+    ]);
+  });
 }
-// The rail's plan-usage gauges, one row per window, with the reset time and the
-// line where APEX starts to lean toward Save.
-export function usageGauges(elements, rateLimits, width, now) {
-  const { Box, Text } = elements;
-  const l = readLimits(rateLimits);
-  const barWidth = Math.max(8, Math.min(40, width - 16));
-  return ["five_hour", "seven_day"]
-    .filter((k) => l[k])
-    .map((k) =>
-      Box({
-        flexDirection: "column",
-        children: [
-          row(
-            Box,
-            [
-              Text({
-                children: (k === "five_hour" ? "5-hour" : "Week").padEnd(6),
-                bold: true,
-              }),
-              bar(elements, {
-                value: l[k].percent,
-                width: barWidth,
-                color: usageTone(k, l[k].percent),
-              }),
-              Text({ children: Math.round(l[k].percent) + "%", bold: true }),
-            ],
-            { columnGap: 1 },
-          ),
-          Text({
-            children:
-              " ".repeat(7) +
-              [
-                untilText(l[k].resetsAt, now),
-                "leans to Save at " + LEAN_AT[k] + "%",
-              ]
-                .filter(Boolean)
-                .join(" · "),
-            dimColor: true,
-            wrap: "truncate",
-          }),
-        ],
-      }),
-    );
-}
-// Share of requests per model, in request order of first use.
+// Requests per model, in order of first use.
 export function modelMix(state, events) {
   const counts = new Map();
   for (const e of events) {
@@ -128,202 +53,122 @@ export function modelMix(state, events) {
     if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   const total = [...counts.values()].reduce((a, b) => a + b, 0);
-  return [...counts.entries()].map(([id, n]) => ({
+  return [...counts.entries()].map(([id, count]) => ({
     id,
-    name: modelName(state, id),
-    count: n,
-    share: total ? n / total : 0,
+    name: shortName(state, id),
+    count,
+    share: total ? count / total : 0,
     color: modelColor(id),
   }));
 }
-// One stacked bar of the model mix, then a colour key with each share.
-export function mixChart(elements, state, events, width) {
-  const { Box, Text } = elements;
-  const mix = modelMix(state, events);
-  if (!mix.length) return [];
-  const w = Math.max(10, Math.min(48, width));
-  let used = 0;
-  const runs = mix.map((m, i) => {
-    const cells =
-      i === mix.length - 1 ? w - used : Math.max(1, Math.round(m.share * w));
-    used += cells;
-    return Text({
-      children: "█".repeat(Math.max(0, cells)),
-      color: m.color,
-      wrap: "truncate",
-    });
-  });
-  return [
-    row(Box, runs),
-    Box({
-      flexDirection: "row",
-      flexWrap: "wrap",
-      columnGap: 2,
-      children: mix.map((m) =>
-        row(Box, [
-          Text({ children: "■ ", color: m.color }),
-          Text({
-            children:
-              m.name + " " + Math.round(m.share * 100) + "% (" + m.count + ")",
-          }),
+export const mixLegend = (k, mix, { percent = false } = {}) =>
+  k.wrapRow(
+    mix.map((m) =>
+      k.fixed(
+        k.row([
+          k.swatch(m.color),
+          k.note(
+            m.name +
+              " " +
+              (percent
+                ? Math.round(m.share * 100) + "% (" + m.count + ")"
+                : m.count),
+          ),
         ]),
       ),
-    }),
+    ),
+    { columnGap: 2 },
+  );
+// One column per recent request, coloured by model and as tall as its effort.
+export function timeline(k, state, events) {
+  const fit = Math.max(4, Math.floor((k.width - 4) / (k.terminal ? 2 : 1.9)));
+  const list = events.slice(-Math.min(28, fit));
+  return [
+    k.track(
+      list.map((e) => ({ ...e.apexRequested, failed: e.status === "error" })),
+      { rows: k.terminal ? 3 : 2.6 },
+    ),
+    mixLegend(k, modelMix(state, events)),
   ];
 }
-// Column chart of recent requests: one column each, coloured by model, as tall
-// as the effort asked for. Columns are two cells apart so each stays distinct.
-export function requestColumns(elements, events, width, height = 4) {
-  const { Box, Text } = elements;
-  const fit = Math.max(1, Math.floor((width - 2) / 2));
-  const list = events.slice(-fit);
-  if (!list.length) return [];
-  const rows = [];
-  for (let r = 0; r < height; r++) {
-    const base = (height - 1 - r) * 8;
-    rows.push(
-      row(Box, [
-        Text({ children: "▕", dimColor: true }),
-        ...list.map((e) => {
-          const total = Math.round(
-            effortHeight(e.apexRequested?.effort) * height * 8,
-          );
-          const cell = Math.min(8, Math.max(0, total - base));
-          return Text({
-            children: (cell ? UP[cell - 1] : " ") + " ",
-            color:
-              e.status === "error"
-                ? "error"
-                : modelColor(e.apexRequested?.model),
-            dimColor: e.status === "streaming",
-          });
-        }),
-      ]),
-    );
-  }
-  rows.push(
-    Text({
-      children: "└" + "─".repeat(Math.min(width - 1, list.length * 2 + 1)),
-      dimColor: true,
-      wrap: "truncate",
-    }),
-  );
-  return rows;
-}
-// The strip's tiny track: the last few picks as one coloured column each.
-export function sparkline(elements, events, count = 6) {
-  const { Box, Text } = elements;
-  const list = events.slice(-count);
-  if (!list.length) return null;
-  return row(
-    Box,
-    list.map((e) =>
-      Text({
-        children: UP[Math.round(effortHeight(e.apexRequested?.effort) * 7)],
-        color: modelColor(e.apexRequested?.model),
-      }),
-    ),
-  );
-}
-// Labelled horizontal bars sharing one scale:
-// [{ label, value, text?, note?, color?, strong? }].
-export function hbars(elements, items, width, { max } = {}) {
-  const { Box, Text } = elements;
+// Labelled bars on one scale: [{ label, pair?, value, text?, note?, color?, strong? }].
+export function bars(k, items, { max } = {}) {
   if (!items.length) return [];
   const top =
     max ??
     Math.max(...items.map((i) => (Number.isFinite(i.value) ? i.value : 0)));
-  const labelWidth = Math.min(
-    22,
-    Math.max(...items.map((i) => String(i.label).length)),
+  const label = Math.min(
+    24,
+    Math.max(...items.map((i) => String(i.label).length)) + 1,
   );
-  const barWidth = Math.max(6, Math.min(30, width - labelWidth - 14));
+  const cells = Math.max(6, Math.min(24, k.width - label - 22));
   return items.map((i) =>
-    row(
-      Box,
-      [
-        Text({
-          children:
-            (i.strong ? "◆ " : "  ") +
-            String(i.label).padEnd(labelWidth).slice(0, labelWidth),
-          bold: Boolean(i.strong),
-          dimColor: !i.strong,
-        }),
-        bar(elements, {
-          value: Number.isFinite(i.value) ? i.value : 0,
-          max: top || 1,
-          width: barWidth,
-          color: i.strong ? (i.color ?? "claude") : "subtle",
-        }),
-        Text({
-          children:
-            i.text ?? (Number.isFinite(i.value) ? String(i.value) : "?"),
-          bold: Boolean(i.strong),
-        }),
-        ...(i.note ? [Text({ children: i.note, dimColor: true })] : []),
-      ],
-      { columnGap: 1 },
-    ),
+    k.row([
+      i.pair ? k.signal(i.pair) : null,
+      k.fixed(k.line(i.label, i.strong ? { bold: true } : {}), {
+        width: label,
+      }),
+      k.level(Number.isFinite(i.value) ? i.value : 0, {
+        max: top || 1,
+        cells,
+        color: i.strong ? (i.color ?? "claude") : "inactive",
+      }),
+      k.fixed(
+        (i.strong ? k.figure : k.text)(
+          i.text ?? (Number.isFinite(i.value) ? String(i.value) : "unknown"),
+        ),
+      ),
+      i.note ? k.note(i.note) : null,
+    ]),
   );
 }
-export const pairShort = (state, p) =>
-  p ? modelName(state, p.model) + " " + effortLabel(p.effort) : "unknown";
+export const pairWords = (state, p) =>
+  p
+    ? shortName(state, p.model) + (p.effort ? " " + effortWord(p.effort) : "")
+    : "Waiting for a request";
 
-// Requests per day as columns, each stacked by model (bottom to top in the
-// order the models were counted), with the weekday under it.
-export function dayColumns(elements, days, width, height = 5) {
-  const { Box, Text } = elements;
+// Requests per day, each column split by model.
+export function dayColumns(k, days) {
   if (!days.length) return [];
-  const peak = Math.max(1, ...days.map((d) => d.total));
-  const colWidth = Math.max(
-    2,
-    Math.min(5, Math.floor((width - 4) / days.length) - 1),
-  );
-  // Cells per model per day, rounded so each day's stack keeps its height.
-  const stacks = days.map((d) => {
-    const cells = Math.round((d.total / peak) * height);
-    const parts = Object.entries(d.models);
-    let left = cells;
-    return parts
-      .map(([id, n], i) => {
-        const c =
-          i === parts.length - 1
-            ? left
-            : Math.min(left, Math.round((n / d.total) * cells));
-        left -= c;
-        return { id, cells: c };
-      })
-      .flatMap((p) => Array.from({ length: p.cells }, () => p.id));
-  });
-  const rows = [];
-  for (let r = height - 1; r >= 0; r--)
-    rows.push(
-      row(Box, [
-        Text({ children: "▕", dimColor: true }),
-        ...stacks.map((st) =>
-          Text({
-            children:
-              (st[r] ? "█".repeat(colWidth) : " ".repeat(colWidth)) + " ",
-            color: st[r] ? modelColor(st[r]) : undefined,
-          }),
-        ),
-      ]),
+  const peak = Math.max(1, ...days.map((d) => d.total)),
+    height = k.terminal ? 5 : 5,
+    wide = Math.max(
+      3,
+      Math.min(6, Math.floor((k.width - 4) / days.length) - 1),
     );
-  const wd = (day) =>
+  const name = (day) =>
     ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"][
       new Date(day + "T12:00:00Z").getUTCDay()
     ];
-  rows.push(
-    Text({
-      children: " " + days.map((d) => wd(d.day).padEnd(colWidth + 1)).join(""),
-      dimColor: true,
-      wrap: "truncate",
-    }),
-    Text({
-      children:
-        " " + days.map((d) => String(d.total).padEnd(colWidth + 1)).join(""),
-      wrap: "truncate",
-    }),
-  );
-  return rows;
+  return [
+    k.row(
+      days.map((d) => {
+        const rows = (d.total / peak) * height;
+        // The same model sits at the same place in every column.
+        const parts = Object.entries(d.models).sort(([a], [b]) =>
+          a < b ? -1 : 1,
+        );
+        let left = Math.round(rows);
+        const blocks = parts.map(([id, n], i) => {
+          if (!k.terminal)
+            return k.block((n / d.total) * rows, wide, modelColor(id));
+          const cells =
+            i === parts.length - 1
+              ? left
+              : Math.min(left, Math.round((n / d.total) * Math.round(rows)));
+          left -= cells;
+          return cells ? k.block(cells, wide, modelColor(id)) : null;
+        });
+        return k.stack(
+          [
+            ...blocks.reverse(),
+            k.fixed(k.figure(d.total)),
+            k.fixed(k.note(name(d.day))),
+          ],
+          { width: wide, flexShrink: 0 },
+        );
+      }),
+      { alignItems: "flex-end" },
+    ),
+  ];
 }

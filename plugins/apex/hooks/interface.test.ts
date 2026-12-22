@@ -63,10 +63,10 @@ test("prompt dock preserves downstream UI, opens inspector and yields to surveys
   const sports = await ui.find({ key: "mode-best" });
   expect(sports).toBeDefined();
   await ui.press({ key: "mode-best" });
-  expect(await ui.find({ type: "Text", text: /Best saved/ })).toBeDefined();
+  expect((await ui.find({ key: "mode-toggle" })).props.label).toContain("Best");
   await ui.press({ key: "dock-inspect" });
   expect(opened.id).toBe("apex");
-  expect(opened.columns).toBe(34);
+  expect(opened.columns).toBe(56);
   expect(opened.focus).toBeUndefined();
   await ui.redraw({ ...dockProps(), hasSurvey: true });
   expect(await ui.find({ key: "dock-inspect" })).toBeUndefined();
@@ -135,7 +135,7 @@ test("native terminal and desktop panes mount compact, inspector, settings and e
         requestId: "apex",
         props: paneProps(width),
       });
-      await ui.press({ key: "mode-toggle" });
+      // The modes are on the first page, one press each.
       expect(await ui.find({ key: "mode-best" })).toBeDefined();
       await ui.press({ key: "mode-best" });
       await ui.press({ key: "inspect" });

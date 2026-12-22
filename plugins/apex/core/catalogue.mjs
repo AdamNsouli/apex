@@ -288,6 +288,20 @@ export function newerModels(runtime, verifiedIds = []) {
 // confirming access. A variant benchmarked with a fallback option on joins this way
 // only for a model whose access you confirmed, and stays marked as such. Failing both,
 // the bare slug joins by exact identity.
+// The newest Haiku, Sonnet and Opus on the account, for first-time setup. Fable is
+// left out because it uses a plan much faster; it can be allowed by hand.
+export function newestModels(runtime) {
+  const best = new Map();
+  for (const m of runtime ?? []) {
+    const v = lineVersion(m.id);
+    if (!v || !["haiku", "sonnet", "opus"].includes(v.line)) continue;
+    if (v.version > (best.get(v.line)?.version ?? -1))
+      best.set(v.line, { version: v.version, id: m.id });
+  }
+  return ["haiku", "sonnet", "opus"]
+    .map((line) => best.get(line)?.id)
+    .filter(Boolean);
+}
 export function joinCatalogue(
   runtime,
   benchmarks,

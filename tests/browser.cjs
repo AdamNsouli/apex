@@ -422,12 +422,12 @@ const path = require("node:path");
       .waitFor();
     assert.equal(await page.locator("#quality-once").isDisabled(), true);
     assert.equal(await page.locator("#mode-toggle").isDisabled(), true);
-    const { nativePreview } = await import("../scripts/native-preview.mjs");
+    const { preview } = await import("../scripts/native-preview.mjs");
     const reference = await browser.newPage({
       viewport: { width: 1440, height: 1000 },
       reducedMotion: "reduce",
     });
-    await reference.setContent(nativePreview());
+    await reference.setContent(preview());
     await reference.screenshot({
       path: path.join(out, "native-interface-reference.png"),
       fullPage: true,
