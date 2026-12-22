@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.26.0-beta.1
+
+New: the subagent judge. It decides when an agent is worth sending, what type it should be, and how strong.
+
+- **Judged by its own task:** an agent used to be routed by the main chat's task. Now its own description and prompt decide, with one small Haiku reading for strength.
+- **Light types:** `apex:scout`, `apex:researcher`, `apex:reviewer` and `apex:builder`. A general-purpose agent loads about 67k tokens on the maintainer's setup before it does anything, and re-reads them at every step; agents with a short tool list started at 4-16k. A task moves to a light type only when its kind is certain and it needs no other tool.
+- **When to send one:** a short standing guide in the main chat's instructions, and a reminder with your prompt when a long chat keeps searching by itself.
+- **Removed:** the hint in the middle of a task. Over 14 days it was sent 232 times and followed 18 times. Hints that came with the prompt were followed 7 times out of 10.
+- **Effort for agents with their own model:** the model stays; an effort it only inherited is now chosen for its task.
+- `/apex agents off` removes all of this.
+
+Measured on 169 real agent tasks from the last 30 days, labelled by a separate model before the judge was written; rules were tuned on one half. On the other half: kind of work right 83%, strength right 74% and never two levels too low (word rules alone 56%), 26 of 26 moved agents of the right kind, one missing a tool it had used (open-ended builds are no longer moved because of it).
+
+Not measured: the live starting size of the new types, and how often the main chat follows the guide.
+
 ## 0.25.0-beta.1
 
 New: current models, and no more silent idling.
@@ -35,7 +50,6 @@ New: effort step by step within a task (main chat).
 
 Not measured: the session replay does not yet model step hints, so savings are not estimated.
 
-
 ## 0.22.0-beta.1
 
 New: learning from bad answers.
@@ -46,7 +60,6 @@ New: learning from bad answers.
 - **Visible:** saved in APEX's store and shared by every chat. The rail shows "Learning · <kind> ●○○ +1 tier", the strip's why reads "raised after a bad answer", and receipts carry `learnedSteps`. `/apex learning` explains and lists recent strikes; `/apex learning reset` clears them.
 - Measured: on the 200 labelled prompts the complaint rule fired once (a real "Try again"). Before the tag exclusion, the same-prompt rule fired 7 times, 6 of them on scheduled-task or probe repeats.
 
-
 ## 0.21.0-beta.1
 
 New: `/apex report`, the "is it working" view.
@@ -55,7 +68,6 @@ New: `/apex report`, the "is it working" view.
 - `/apex report` prints the last 7 days as block charts: model that answered (dated IDs count as their model), APEX changed the model vs kept your setting, and requests per day. It says when an answer came from a different model than APEX asked for.
 - The rail gets a "This week" view with the same charts drawn natively: stacked model bar, changed/kept bars, and a column per day stacked by model. Open it from the "This week" button or `/apex report`.
 - Counts start once 0.21 is installed. Earlier chats are not read.
-
 
 ## 0.20.0-beta.1
 
@@ -69,7 +81,6 @@ Charts instead of plain text, drawn with Claude's native boxes and text (no imag
 - **Evidence:** intelligence and benchmark cost per task as bars for each model; ◆ marks models eligible on your plan.
 - **`/apex demo`** now shows eight made-up requests across Haiku, Sonnet and Opus with made-up candidate figures, so every chart can be checked without spending usage.
 - Terminal screenshots replaced.
-
 
 ## 0.19.0-beta.1
 

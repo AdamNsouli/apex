@@ -54,6 +54,7 @@ export const effectiveMode = (control) =>
 // subagents: a note the model reads beside the prompt (never shown). A continuation,
 // a slash command or a message typed over a running turn gets none.
 import { teamNote } from "./delegation.mjs";
+import { isApexType, judgedIntent } from "./judge.mjs";
 export const fanOutNote = () => teamNote();
 // Guidance, not a tool-level prohibition: APEX cannot disable native agent tools.
 export const executionNote = () =>
@@ -221,11 +222,25 @@ export function agentPlan({
   agentModel,
   mainModel,
   mainIntent,
+  judged = null,
+  reading = null,
+  modelGiven = false,
+  effortInherited = false,
 }) {
   if ((control.agents ?? "auto") !== "auto")
     return { route: false, reason: "agent_routing_off" };
-  if (!mainModel || agentModel !== mainModel)
-    return { route: false, reason: "agent_model_chosen" };
+  const save = effectiveMode(control) === "save";
+  const own = judged?.sure ? judgedIntent(judged, { save, reading }) : null;
+  // APEX's own types name a fallback model only for when routing is off.
+  const inherited =
+    Boolean(mainModel) && (agentModel === mainModel || isApexType(agentType));
+  if (modelGiven || !inherited)
+    // It keeps the model it was given. If it merely inherited the chat's effort,
+    // that effort was never a choice about this task, so it is still judged.
+    return own && effortInherited
+      ? { route: true, intent: own, lockModel: true }
+      : { route: false, reason: "agent_model_chosen" };
+  if (own) return { route: true, intent: own };
   // Unknown workflow workers may be architects/reviewers. Require a positive
   // bounded reader label before assigning ordinary execution rather than judgment.
   if (
@@ -254,11 +269,10 @@ export function agentPlan({
     };
   // Search and lookup agents are quick tasks. The legacy Save helper shortcut
   // cannot erase a specified parent's implementation floor or risk signal.
-  const save =
-    effectiveMode(control) === "save" && mainIntent?.execution !== "specified";
+  const saveHelper = save && mainIntent?.execution !== "specified";
   if (
     QUICK_AGENTS.includes(agentType) ||
-    (save && tierFor(mainIntent ?? {}) !== "critical")
+    (saveHelper && tierFor(mainIntent ?? {}) !== "critical")
   )
     return {
       route: true,

@@ -1,6 +1,6 @@
 import { duration, verdict } from "./receipt.mjs";
 import { migrateMode } from "./scoring.mjs";
-export const VERSION = "0.25.0-beta.1";
+export const VERSION = "0.26.0-beta.1";
 export const MODES = {
   save: {
     label: "Save",
@@ -78,7 +78,7 @@ export function activityLine(state) {
       switches++;
   const a = state.activity ?? {};
   const hints =
-    (a.notes?.explore ?? 0) + (a.notes?.review ?? 0) + (a.notes?.team ?? 0);
+    (a.notes?.scout ?? 0) + (a.notes?.review ?? 0) + (a.notes?.team ?? 0);
   const n = (count, one, many = one + "s") =>
     count ? count + " " + (count === 1 ? one : many) : null;
   return [

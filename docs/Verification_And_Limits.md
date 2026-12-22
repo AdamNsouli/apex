@@ -1,4 +1,4 @@
-# Verification and limits — 0.25.0-beta.1
+# Verification and limits — 0.26.0-beta.1
 
 The 0.25 change was checked with 191 offline tests and 78 native tests on Claude Code 2.1.292 and 2.1.354. That effort changes keep the cache was checked on the maintainer's own transcripts: 120 effort changes, none followed by a cache rewrite.
 

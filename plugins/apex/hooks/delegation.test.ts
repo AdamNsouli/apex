@@ -137,26 +137,34 @@ function harness($, on, tokens = 1000, mode = "balanced", agents: any[] = []) {
 const CODE_CRITICAL =
   "Fix the payment endpoint bug in the production api code and update its tests.";
 
-test("a long chat that keeps searching gets one Explore note on a tool result", async ($, on) => {
+const NOTED = /apex:scout agents/;
+const carries = (e, re) => (e.context ?? []).some((c) => re.test(c));
+test("a long chat is told once to send searching to scouts, with the prompt and never in the middle of a task", async ($, on) => {
   const h = harness($, on, 250000);
   await h.start();
-  await h.submit("Find where the importer handles empty rows.");
+  await h.submit("Fix the empty row bug in the importer code.");
   await h.step("t1");
-  const results: any[] = [];
-  for (let i = 0; i < 6; i++)
-    results.push(
-      await $.tool.call({
-        tool: "Grep",
-        pattern: "empty",
-        tool_use_id: "g" + i,
-      } as any),
-    );
-  const noted = results.filter((r) =>
-    (r.context ?? []).some((c) => /Explore subagent/.test(c)),
-  );
-  expect(noted.length).toBe(1);
-  expect(results.indexOf(noted[0])).toBe(3);
-  expect(noted[0].context.join(" ")).toContain("250k tokens");
+  for (let i = 0; i < 10; i++) {
+    const r: any = await $.tool.call({
+      tool: "Grep",
+      pattern: "empty",
+      tool_use_id: "g" + i,
+    } as any);
+    expect(r.context ?? []).toEqual([]);
+  }
+  // It searched ten times itself, so the next prompt says so; the one after does not.
+  await h.submit("Now fix the same bug in the exporter code too.");
+  expect(carries(h.entered[1], NOTED)).toBe(true);
+  expect(h.entered[1].context.join(" ")).toContain("250k tokens");
+  await h.submit("Then fix the summary code as well.");
+  expect(carries(h.entered[2], NOTED)).toBe(false);
+});
+test("a short chat, and a chat with agents off, get no scout note", async ($, on) => {
+  const h = harness($, on, 40000);
+  await h.start();
+  await h.step("t1");
+  await h.submit("Fix the empty row bug in the importer code.");
+  expect(h.entered[0].context ?? []).toEqual([]);
 });
 
 test("a critical code change in Balanced gets one reviewer note; Save gets none", async ($, on) => {
@@ -165,7 +173,7 @@ test("a critical code change in Balanced gets one reviewer note; Save gets none"
   await h.submit(CODE_CRITICAL);
   const notes = h.entered[0].context ?? [];
   expect(notes.length).toBe(1);
-  expect(notes[0]).toContain("one reviewer subagent");
+  expect(notes[0]).toContain("one apex:reviewer");
   await $.command.run({ command: "apex", args: "mode save" });
   await h.submit(
     "Fix the tax calculation bug in the billing api code and add a test.",

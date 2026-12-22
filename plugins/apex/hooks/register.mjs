@@ -51,7 +51,16 @@ import {
 } from "../core/report.mjs";
 import { wantsTrim, trimmedOutput, outputText } from "../core/output.mjs";
 import { limitLean, leanMode, limitsText } from "../core/limits.mjs";
-import { exploreStep, wantsReview, reviewNote } from "../core/delegation.mjs";
+import { isExploration, wantsReview, reviewNote } from "../core/delegation.mjs";
+import {
+  AGENT_GUIDE,
+  AGENT_TYPES,
+  isApexType,
+  judgeAgent,
+  leanType,
+  scoutNote,
+  wantsScout,
+} from "../core/judge.mjs";
 import {
   READER_MODEL,
   READER_SYSTEM,
@@ -167,9 +176,14 @@ let control = initialControl(),
   contextArmedAt = null,
   readerPending = null,
   outputStats = { count: 0, chars: 0 },
-  exploreState = null,
+  // The main chat's own searching: this prompt's count, the last prompt's, and when
+  // the scout note was last given.
+  searching = { now: 0, last: 0, prompts: 0, notedAt: 0 },
+  // Agents as they start: id → what was judged. The panel and receipts read it.
+  judgedAgents = new Map(),
+  leanTypes = new Map(),
   demo = null,
-  delegationNotes = { explore: 0, review: 0, team: 0 },
+  delegationNotes = { scout: 0, review: 0, team: 0 },
   lastReading = null,
   contextNudge = null,
   pins = false,
@@ -177,6 +191,7 @@ let control = initialControl(),
   lastEffort = undefined,
   stepsOnModel = 2,
   mainNativeModel = null,
+  mainNativeEffort = undefined,
   overhead = null,
   agentRoutes = new Map(),
   acks = [],
@@ -364,7 +379,7 @@ const publicState = () => ({
     trimmed: outputStats.count + (demo?.trimmed ?? 0),
     notes: demo
       ? {
-          explore: delegationNotes.explore + demo.notes.explore,
+          scout: delegationNotes.scout + demo.notes.scout,
           review: delegationNotes.review,
           team: delegationNotes.team,
         }
@@ -648,6 +663,25 @@ async function trimBash($, e, result) {
     return { result: { ...r, stdout: t.stdout, stderr: t.stderr } };
   } catch {
     return null;
+  }
+}
+// APEX's own light agent types. An engine or a policy that refuses one leaves the
+// built-in types as they were.
+async function registerAgents($) {
+  for (const { role, ...spec } of AGENT_TYPES) {
+    if (leanTypes.has(spec.name)) continue;
+    try {
+      const made = await $.agent.register(spec);
+      leanTypes.set(spec.name, made);
+    } catch {}
+  }
+}
+async function dropAgents() {
+  for (const [name, made] of leanTypes) {
+    leanTypes.delete(name);
+    try {
+      await made?.dispose?.();
+    } catch {}
   }
 }
 function startReading($, text, base) {
@@ -1027,6 +1061,7 @@ export function register(on, config = {}) {
       immediate: true,
     });
     now = await $.clock.now();
+    if ((control.agents ?? "auto") === "auto") await registerAgents($);
     await loadLearning($);
     gatewayUrl = Boolean(await $.env.get("ANTHROPIC_BASE_URL"));
     try {
@@ -1092,6 +1127,12 @@ export function register(on, config = {}) {
   });
   on("prompt.submit", async ($, e, next) => {
     if (["composer", "bridge", "sdk"].includes(e.origin?.kind)) {
+      searching = {
+        ...searching,
+        last: searching.now,
+        now: 0,
+        prompts: searching.prompts + 1,
+      };
       // A message saying the last answer was wrong, or the same prompt again,
       // counts a strike against the task the last pick answered. The message
       // continues that task one tier higher (a fresh hold, so it can switch).
@@ -1190,7 +1231,6 @@ export function register(on, config = {}) {
           drop: "APEX is turning ultracode on for this task and sending your message.",
         };
       }
-      if (fresh) exploreState = null;
       if (specified)
         return next({ ...e, context: [...(e.context ?? []), executionNote()] });
       // Best can opt into amplification; Balanced never silently fans out. A
@@ -1205,16 +1245,122 @@ export function register(on, config = {}) {
       })
         ? reviewNote()
         : null;
-      const notes = [note, note ? null : review].filter(Boolean);
+      const scout =
+        !note &&
+        wantsScout({
+          tokens: contextTokens,
+          searches: searching.last,
+          sinceNote: searching.prompts - (searching.notedPrompt ?? -Infinity),
+          notedAt: searching.notedAt,
+          agents: control.agents,
+          tier: fresh ? tierFor(intent) : null,
+        })
+          ? scoutNote(contextTokens)
+          : null;
+      const notes = [note, note ? null : review, scout].filter(Boolean);
       if (note) delegationNotes.team++;
       else if (review) delegationNotes.review++;
+      if (scout) {
+        delegationNotes.scout++;
+        searching = {
+          ...searching,
+          notedAt: contextTokens,
+          notedPrompt: searching.prompts,
+        };
+      }
       if (notes.length)
         return next({ ...e, context: [...(e.context ?? []), ...notes] });
     }
     return next(e);
   });
+  // The main chat's standing guide on when to send which agent. It never changes
+  // within a session, so it is cached with the rest of the instructions.
+  on("prompt.compose", async ($, e, next) => {
+    const r = await next(e);
+    if (
+      (control.agents ?? "auto") !== "auto" ||
+      !leanTypes.size ||
+      !e.tools?.includes?.("Agent") ||
+      e.traits?.includes?.("teammate")
+    )
+      return r;
+    return {
+      ...r,
+      sections: [
+        ...r.sections,
+        { id: "apex:agents", text: AGENT_GUIDE, scope: "session" },
+      ],
+    };
+  }).catch(($, e, next) => next(e));
+  // Every agent is judged by its own task as it starts: what kind of work it is, which
+  // lean type can do it, and how strong a model it needs. APEX never starts or refuses
+  // an agent itself.
+  on("agent.spawn", async ($, e, next) => {
+    if (
+      (control.agents ?? "auto") !== "auto" ||
+      e.fork ||
+      e.resume ||
+      e.isTeammate
+    )
+      return next(e);
+    const verdict = judgeAgent({
+      description: e.description,
+      prompt: e.prompt,
+      type: e.subagentType,
+    });
+    const lean = e.workflow
+      ? null
+      : leanType(verdict, {
+          type: e.subagentType,
+          description: e.description,
+          available: leanTypes,
+        });
+    const pending =
+      verdict.sure &&
+      !e.workflow &&
+      readerWanted({ text: e.prompt, setting: control.reader })
+        ? startReading($, e.description + "\n" + e.prompt)
+        : null;
+    let started = await next(lean ? { ...e, subagentType: lean } : e);
+    let type = lean ?? e.subagentType;
+    // A rule that forbids the lean type must not cost the agent: use what was asked.
+    if (lean && started.deny) {
+      started = await next(e);
+      type = e.subagentType;
+    }
+    if (started.agentId) {
+      judgedAgents.set(started.agentId, {
+        id: started.agentId,
+        at: await $.clock.now(),
+        description: String(e.description ?? "").slice(0, 80),
+        asked: e.subagentType,
+        type,
+        verdict: e.workflow ? null : verdict,
+        modelGiven: Boolean(e.model) && e.model !== "inherit",
+        model: started.model ?? null,
+        effort: null,
+        steps: 0,
+        status: "running",
+        pending,
+      });
+      if (judgedAgents.size > 100)
+        judgedAgents.delete(judgedAgents.keys().next().value);
+      draw($);
+    }
+    return started;
+  }).catch(($, e, next) => next(e));
   on("turn.complete", async ($, e, next) => {
     const result = await next(e);
+    const finished = e.agentId ? judgedAgents.get(e.agentId) : null;
+    if (finished) {
+      finished.status = e.isAborted
+        ? "stopped"
+        : ["refusal", "error"].includes(e.reason)
+          ? "failed"
+          : "done";
+      finished.endedAt = await $.clock.now();
+      draw($);
+    }
     if (!e.agentId) await considerContext($, e.reason);
     if (ultra === "running") {
       ultra = "idle";
@@ -1372,18 +1518,20 @@ export function register(on, config = {}) {
             text:
               "APEX agent routing is " +
               (control.agents ?? "auto") +
-              ". Use /apex agents auto|off. Auto routes positively labelled mapping/search workers by their own bounded task; unknown workers keep the main task's demands. Only Best asks for parallel agents; any mode suggests one Explore agent when a long chat keeps searching, and Balanced/Best suggest one reviewer for a critical code change. Off disables APEX routing and these notes, not Claude's native agent tools; an agent given its own model keeps it.",
+              ". Use /apex agents auto|off. Auto judges each agent by its own task: finding, web research, review, building, testing or thinking. It gives the agent the lightest type that has the tools it needs (apex:scout, apex:researcher, apex:reviewer, apex:builder) and picks its model and effort. An agent given its own model keeps it. APEX also tells the main chat when an agent is worth sending. It never starts one itself. Off removes all of this; Claude's own agent tools stay.",
           };
         await change($, {
           kind: "agents",
           value,
           expectedRevision: control.revision,
         });
+        if (value === "auto") await registerAgents($);
+        else await dropAgents();
         await sync($);
         return {
           text:
             value === "auto"
-              ? "APEX routes subagents under the current mode; an agent given its own model keeps it."
+              ? "APEX judges each subagent by its own task and picks its type, model and effort; an agent given its own model keeps it."
               : "Subagents keep their own model and effort.",
         };
       }
@@ -1566,7 +1714,7 @@ export function register(on, config = {}) {
             { kind: "seven_day", percentUsed: 41 },
           ],
           trimmed: 2,
-          notes: { explore: 1, review: 0, team: 0 },
+          notes: { scout: 1, review: 0, team: 0 },
           // A made-up week for /apex report: 3–11 requests a day.
           history: Array.from({ length: 49 }, (_, i) => {
             const [m, eff] = plan[i % plan.length];
@@ -1846,6 +1994,7 @@ export function register(on, config = {}) {
       ...(e.effort !== undefined ? { effort: e.effort } : {}),
     };
     const id = e.turnId + ":" + e.index + ":" + (e.agentId ?? "main");
+    if (!e.agentId) mainNativeEffort = e.effort;
     if (!e.agentId && mainNativeModel !== e.model) {
       mainNativeModel = e.model;
       rebuild();
@@ -1877,14 +2026,24 @@ export function register(on, config = {}) {
     if (e.agentId) {
       agent = agentRoutes.get(e.agentId);
       if (!agent) {
-        let type = "unknown",
-          description = "";
-        try {
-          const info = (await $.agent.list()).find((a) => a.id === e.agentId);
-          type = info?.type ?? "unknown";
-          description = info?.description ?? "";
-        } catch {}
+        const judged = judgedAgents.get(e.agentId) ?? null;
+        let type = judged?.type ?? "unknown",
+          description = judged?.description ?? "";
+        if (!judged)
+          try {
+            const info = (await $.agent.list()).find((a) => a.id === e.agentId);
+            type = info?.type ?? "unknown";
+            description = info?.description ?? "";
+          } catch {}
+        // The small model's reading of the task started with the agent.
+        const read = judged?.pending ? await judged.pending.promise : null;
+        if (judged) {
+          judged.pending = null;
+          judged.reading = read?.reading ?? null;
+        }
         agent = {
+          judged,
+          reading: read?.reading ?? null,
           type,
           description,
           failures: 0,
@@ -1904,6 +2063,10 @@ export function register(on, config = {}) {
         agentModel: e.model,
         mainModel: mainNativeModel,
         mainIntent: intent,
+        judged: agent.judged?.verdict ?? null,
+        reading: agent.reading,
+        modelGiven: agent.judged?.modelGiven ?? false,
+        effortInherited: agent.judged !== null && e.effort === mainNativeEffort,
       });
       if (plan.route && agent.failures > 0)
         plan = {
@@ -1944,6 +2107,7 @@ export function register(on, config = {}) {
             lastEffort: agent.lastEffort,
             stepsOnModel: agent.steps,
             effortCacheMode: effortCacheModeFor(e.model, effortCacheMode),
+            lockModel: plan.lockModel === true,
           })
         : {
             pair: original,
@@ -1984,6 +2148,14 @@ export function register(on, config = {}) {
         agent.lastModel === decision.pair.model ? agent.steps + 1 : 1;
       agent.lastModel = decision.pair.model;
       agent.lastEffort = decision.pair.effort;
+      if (agent.judged)
+        Object.assign(agent.judged, {
+          model: decision.pair.model,
+          effort: decision.pair.effort ?? null,
+          tier: plan.route ? tierFor(plan.intent) : null,
+          reason: decision.reason,
+          steps: e.index + 1,
+        });
     }
     const task = e.agentId
       ? plan.route
@@ -2156,23 +2328,16 @@ export function register(on, config = {}) {
           intent = { ...intent, failures: intent.failures + 1 };
       }
       draw($);
-      if (!e.agentId && !result.deny) {
-        const step = exploreStep(
-          exploreState,
-          { tool: e.tool, command: e.command, isReadOnly: result.isReadOnly },
-          { tokens: contextTokens, agents: control.agents },
-        );
-        exploreState = step.state;
-        if (step.note) {
-          delegationNotes.explore++;
-          const trimmed =
-            e.tool === "Bash" && !result.isError
-              ? await trimBash($, e, result)
-              : null;
-          const base = trimmed ?? result;
-          return { ...base, context: [...(base.context ?? []), step.note] };
-        }
-      }
+      if (
+        !e.agentId &&
+        !result.deny &&
+        isExploration({
+          tool: e.tool,
+          command: e.command,
+          isReadOnly: result.isReadOnly,
+        })
+      )
+        searching = { ...searching, now: searching.now + 1 };
       if (e.tool === "Bash" && !result.isError && !result.deny) {
         const trimmed = await trimBash($, e, result);
         if (trimmed) return trimmed;
